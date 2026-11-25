@@ -867,7 +867,7 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours) {
 	}
 }
 
-void Baker::_erode_walkable_area(freal erode_radius_voxels) {
+void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 	const u32 count = open_spans.size();
 
 	for (u32 i = 0; i < count; ++i) {
@@ -920,8 +920,12 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels) {
 					}
 
 					const Line &nl = voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
-					const freal body_min = s.y + WALL_EPS;
-					const freal body_max = s.y + agent_height;
+					//const freal body_min = s.y + WALL_EPS;
+					//const freal body_max = s.y + agent_height;
+
+					const freal body_min = is_ceiling ? (-s.y - agent_height) : (s.y + WALL_EPS);
+					const freal body_max = is_ceiling ? (-s.y - WALL_EPS) : (s.y + agent_height);
+
 					for (u32 k = 0; k < nl.spans.size(); ++k) {
 						const LSpan &ns = nl.spans[k];
 						if (ns.y_max > body_min && ns.y_min < body_max) {
@@ -1152,7 +1156,7 @@ void Baker::_link_open_spans(freal agent_height, freal agent_max_climb) {
 	}
 }
 
-void Baker::_build_open_spans(freal agent_height) {
+void Baker::_build_open_spans(freal agent_height, bool is_ceiling) {
 	const u32 grid_dim = 192;
 	open_cells.resize(grid_dim * grid_dim);
 	open_spans.clear();
@@ -1168,10 +1172,48 @@ void Baker::_build_open_spans(freal agent_height) {
 
 			const u32 solid_count = l.spans.size();
 			for (u32 i = 0; i < solid_count; ++i) {
+				const LSpan &span = l.spans[i];
+
+				if (is_ceiling) {
+					if (!span.walkable_bottom) {
+						continue;
+					}
+					const freal ceil_y = span.y_min;
+					// Note: i == 0 means open void below the ceiling (symmetric to open sky above a floor).
+					// Change to `if (i == 0) continue;` if you only want ceilings that have a floor/solid underneath.
+					const freal clearance = (i > 0) ? (ceil_y - l.spans[i - 1].y_max) : FLT_MAX;
+					if (clearance < agent_height) {
+						continue;
+					}
+
+					OpenSpan os;
+					os.y = -ceil_y; // Flip into +Y space
+					os.height = clearance;
+					open_spans.push_back(os);
+					cell.count++;
+				} else {
+					if (!span.walkable_top) {
+						continue;
+					}
+					const freal floor_y = span.y_max;
+					const freal clearance = (i + 1 < solid_count) ? (l.spans[i + 1].y_min - floor_y) : FLT_MAX;
+					if (clearance < agent_height) {
+						continue;
+					}
+
+					OpenSpan os;
+					os.y = floor_y;
+					os.height = clearance;
+					open_spans.push_back(os);
+					cell.count++;
+				}
+			}
+
+#if 0			
 				const LSpan &floor_span = l.spans[i];
 
 				// Skip steep walls / unwalkable surfaces
-				if (!floor_span.walkable) {
+				if (!floor_span.walkable_top) {
 					continue;
 				}
 
@@ -1192,6 +1234,7 @@ void Baker::_build_open_spans(freal agent_height) {
 				open_spans.push_back(os);
 				cell.count++;
 			}
+#endif
 		}
 	}
 }
@@ -1334,7 +1377,7 @@ void Baker::_bake_voxel(u32 x, u32 y, const TriVoxelCache &tri) {
 	//	}
 
 	// _insert_span(x, y, span_min, span_max);
-	_insert_span(x, y, y_min, y_max, tri.is_walkable);
+	_insert_span(x, y, y_min, y_max, tri.is_walkable_top, tri.is_walkable_bottom);
 }
 
 void Baker::_consolidate_spans(u32 p_line_id) {
@@ -1359,16 +1402,20 @@ void Baker::_consolidate_spans(u32 p_line_id) {
 		if (next.y_min <= curr.y_max + MERGE_EPS) {
 			// Walkability rule when merging overlapping solid spans:
 			// - If 'next' extends strictly higher, the new top surface belongs to 'next'.
-			// - If top heights match (e.g. a wall base touching a floor edge), unwalkable wins.
+			// - If top heights match (e.g. a wall base touching a floor edge), || them.
 			if (Math::fabs_real(next.y_max - curr.y_max) <= MERGE_EPS) {
-				curr.walkable = curr.walkable || next.walkable;
+				curr.walkable_top = curr.walkable_top || next.walkable_top;
 			} else if (next.y_max > curr.y_max) {
-				curr.walkable = next.walkable;
-			}
-
-			if (next.y_max > curr.y_max) {
+				curr.walkable_top = next.walkable_top;
 				curr.y_max = next.y_max;
 			}
+
+			// Bottom (y_min) — symmetric with top
+			if (Math::fabs_real(next.y_min - curr.y_min) <= MERGE_EPS) {
+				curr.walkable_bottom = curr.walkable_bottom || next.walkable_bottom;
+			}
+			// If next.y_min > curr.y_min + MERGE_EPS, curr.y_min is strictly lower so curr.walkable_bottom stays.
+
 		} else {
 			++write_idx;
 			l.spans[write_idx] = next;
@@ -1379,11 +1426,12 @@ void Baker::_consolidate_spans(u32 p_line_id) {
 	l.spans.resize(write_idx + 1);
 }
 
-void Baker::_insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable) {
+void Baker::_insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable_top, bool p_walkable_bottom) {
 	LSpan l;
 	l.y_min = p_min_y;
 	l.y_max = p_max_y;
-	l.walkable = p_walkable;
+	l.walkable_top = p_walkable_top;
+	l.walkable_bottom = p_walkable_bottom;	
 
 	voxels.get_line_at_pos(IPoint2(x, y)).spans.push_back(l);
 }
@@ -1418,11 +1466,13 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 	// Godot 3.x standard CW front faces have negative norm_y when facing +Y.
 	// (Use +norm_y instead of -norm_y if feeding CCW triangles.)
 	const freal up_y = parameters.input_is_counter_clockwise ? norm_y : -norm_y;
+	const freal signed_up = (len > (freal)(1e-6)) ? (up_y / len) : (freal)0;
 
 	// If your level geometry has clean outward-facing normals,
 	// check the signed up-component so undersides of ceilings aren't marked walkable.
 	// Using abs(norm_y) works if you also filter headroom in _build_open_spans:
-	c.is_walkable = (len > (freal)(1e-6)) && ((Math::fabs_real(up_y) / len) >= cos_max_slope);
+	c.is_walkable_top = (signed_up >= cos_max_slope);
+	c.is_walkable_bottom = (-signed_up >= cos_max_slope);
 
 	for (i32 i = 0; i < 3; ++i) {
 		i32 next = (i + 1) % 3;
@@ -1459,7 +1509,7 @@ bool Baker::overlaps_voxel_fast(const TriVoxelCache &c, freal cell_x, freal cell
 	return true;
 }
 
-void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_mesh) {
+void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh) {
 	if (!p_verts.size() || !p_indices.size()) {
 		return;
 	}
@@ -1558,8 +1608,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	} // for n
 
 	// Shared weld map across ALL tiles so adjacent tiles share exact vertex indices along seams
-	std::unordered_map<WeldKey, u32, WeldKeyHash> weld_map;
-	r_out_mesh.clear();
+	std::unordered_map<WeldKey, u32, WeldKeyHash> weld_map_floor;
+	std::unordered_map<WeldKey, u32, WeldKeyHash> weld_map_ceiling;
+	r_out_floor_mesh.clear();
+	r_out_ceiling_mesh.clear();
 
 	// Bake the tiles
 	for (u32 y = 0; y < data.tile_dims.y; y++) {
@@ -1571,36 +1623,39 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			//log(String("Baker: baking tile ") + IPoint2(x, y) + ", contains " + tile.tris.size() + " tris.");
 			_bake_tile(tile, p_indices, p_verts);
 
-			_build_open_spans(parameters.agent_height);
-			_link_open_spans(parameters.agent_height, parameters.max_climb);
+			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
+				bool is_ceiling = ceiling_run != 0;
+				_build_open_spans(parameters.agent_height, is_ceiling);
+				_link_open_spans(parameters.agent_height, parameters.max_climb);
 
-			// Measured in voxels.
-			_erode_walkable_area(parameters.agent_radius / parameters.voxel_cell_size);
-			_build_regions_monotone();
+				// Measured in voxels.
+				_erode_walkable_area(parameters.agent_radius / parameters.voxel_cell_size, is_ceiling);
+				_build_regions_monotone();
 
-			// Merge regions smaller than 16 voxels.
-			_merge_small_regions(16);
+				// Merge regions smaller than 16 voxels.
+				_merge_small_regions(16);
 
-			freal cell_size = parameters.voxel_cell_size;
+				freal cell_size = parameters.voxel_cell_size;
 
-			// Trace perimeter contours and simplify jagged voxel edges
-			_trace_region_contours(contours);
-			for (u32 i = 0; i < contours.size(); ++i) {
-				// Default 1.3 voxels irons out diagonal stair-stepping cleanly.
-				_simplify_contour(contours[i], parameters.contour_max_error_voxels, parameters.max_y_deviation);
-			}
+				// Trace perimeter contours and simplify jagged voxel edges
+				_trace_region_contours(contours);
+				for (u32 i = 0; i < contours.size(); ++i) {
+					// Default 1.3 voxels irons out diagonal stair-stepping cleanly.
+					_simplify_contour(contours[i], parameters.contour_max_error_voxels, parameters.max_y_deviation);
+				}
 
-			// 4. Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
-			// Note: tile.rect.pos.x and tile.rect.pos.y must be the world X and Z origin of the inner 128x128 core
+				// 4. Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
+				// Note: tile.rect.pos.x and tile.rect.pos.y must be the world X and Z origin of the inner 128x128 core
 
-			_build_tile_polygons(
-					r_out_mesh,
-					weld_map,
-					tile.rect.position.x,
-					tile.rect.position.y,
-					cell_size,
-					parameters.max_verts_per_poly,
-					parameters.max_y_deviation);
+				_build_tile_polygons(
+						is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh,
+						is_ceiling ? weld_map_ceiling : weld_map_floor,
+						tile.rect.position.x,
+						tile.rect.position.y,
+						cell_size,
+						parameters.max_verts_per_poly,
+						parameters.max_y_deviation);
+			} // for ceiling_run
 		}
 	}
 
@@ -1608,8 +1663,27 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			parameters.agent_height * static_cast<freal>(0.5),
 			MAX(parameters.max_y_deviation, parameters.max_climb) + static_cast<freal>(0.05));
 
-	PostProcess pp;
-	pp.process(r_out_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
+	for (u32 n = 0; n < 2; n++) {
+		PostProcess pp;
+		pp.process(n == 0 ? r_out_floor_mesh : r_out_ceiling_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
+	}
+	
+	// Flip the ceiling so it points downward in the output.
+	for (u32 i = 0; i < r_out_ceiling_mesh.vertices.size(); ++i) {
+		r_out_ceiling_mesh.vertices[i].y = -r_out_ceiling_mesh.vertices[i].y;
+	}
+	for (u32 p = 0; p < r_out_ceiling_mesh.polys.size(); ++p) {
+		const NavPoly &poly = r_out_ceiling_mesh.polys[p];
+		u32 lo = poly.first_index;
+		u32 hi = poly.first_index + poly.num_indices - 1;
+		while (lo < hi) {
+			u32 tmp = r_out_ceiling_mesh.indices[lo];
+			r_out_ceiling_mesh.indices[lo] = r_out_ceiling_mesh.indices[hi];
+			r_out_ceiling_mesh.indices[hi] = tmp;
+			++lo;
+			--hi;
+		}
+	}
 }
 
 } //namespace NavPhysics

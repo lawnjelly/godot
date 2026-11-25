@@ -49,7 +49,7 @@ public:
 		freal max_y_deviation = 0.08; // 0.02
 		freal contour_max_error_voxels = 1.3;
 		freal contour_max_edge_length = 0; // 0 is disabled.
-		bool input_is_counter_clockwise = false;
+		bool input_is_counter_clockwise = true;
 		bool erode_ledges = false;
 	};
 
@@ -117,7 +117,8 @@ private:
 	struct LSpan {
 		freal y_min = 0;
 		freal y_max = 0;
-		bool walkable = false;
+		bool walkable_top = false; // +y floor
+		bool walkable_bottom = false; // -y ceiling
 		bool operator<(const LSpan &p_o) const {
 			if (y_min != p_o.y_min) {
 				return y_min < p_o.y_min;
@@ -138,7 +139,8 @@ private:
 		freal box_r[3]; // Projected half-radius of a 1x1 voxel cell for each normal
 		freal tri_min[3]; // Triangle's min projection on each normal (at origin)
 		freal tri_max[3]; // Triangle's max projection on each normal (at origin)
-		bool is_walkable = false;
+		bool is_walkable_top = false;
+		bool is_walkable_bottom = false;
 	};
 
 	class BitVoxels {
@@ -200,13 +202,13 @@ private:
 	void _bake_tile(Tile &r_tile, Span<u32> p_indices, Span<FPoint3> p_verts);
 	void _bake_tri(Tile &r_tile, const FPoint3 p_c[3]);
 	void _bake_voxel(u32 x, u32 y, const TriVoxelCache &tri);
-	void _insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable);
+	void _insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable_top, bool p_walkable_bottom);
 
 	void _consolidate_spans(u32 p_line_id);
-	void _build_open_spans(freal agent_height);
+	void _build_open_spans(freal agent_height, bool is_ceiling);
 	void _link_open_spans(freal agent_height, freal agent_max_climb);
 	void _build_regions_monotone();
-	void _erode_walkable_area(freal erode_radius_voxels);
+	void _erode_walkable_area(freal erode_radius_voxels, bool is_ceiling);
 	void _trace_region_contours(Vector<RegionContour> &out_contours);
 	void _simplify_contour(RegionContour &contour, freal max_error_voxels, freal max_y_deviation);
 	void _point_segment_error_xz_y(const ContourVert &p, const ContourVert &a, const ContourVert &b, freal &r_xz_dist_sq, freal &r_y_err) const;
@@ -229,7 +231,7 @@ private:
 	void _merge_small_regions(u32 min_region_area);	
 
 public:
-	void bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_mesh);
+	void bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh);
 };
 
 } //namespace NavPhysics

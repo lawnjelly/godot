@@ -988,7 +988,8 @@ bool NPMesh::bake(Node *p_node) {
 #define TEST_NEW_BAKER
 #ifdef TEST_NEW_BAKER
 		NavPhysics::Baker baker;
-		NavPhysics::Baker::NavMeshData baked_mesh_data;
+		NavPhysics::Baker::NavMeshData baked_mesh_data_floor;
+		NavPhysics::Baker::NavMeshData baked_mesh_data_ceiling;
 		NavPhysics::Baker::Parameters bake_params;
 
 		{
@@ -1008,11 +1009,12 @@ bool NPMesh::bake(Node *p_node) {
 			bake_params.max_verts_per_poly = MIN(bake_params.max_verts_per_poly, 8);
 		}
 
-		baker.bake(bake_params, NavPhysics::Span((const u32 *)indices.ptr(), (u32)indices.size()), NavPhysics::Span((const NavPhysics::FPoint3 *)vertices.ptr(), (u32)(vertices.size() / 3)), baked_mesh_data);
+		baker.bake(bake_params, NavPhysics::Span((const u32 *)indices.ptr(), (u32)indices.size()), NavPhysics::Span((const NavPhysics::FPoint3 *)vertices.ptr(), (u32)(vertices.size() / 3)), baked_mesh_data_floor, baked_mesh_data_ceiling);
 
 		// Translate into Godot format.
-		for (uint32_t p = 0; p < baked_mesh_data.polys.size(); p++) {
-			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data.polys[p];
+		// FLOOR
+		for (uint32_t p = 0; p < baked_mesh_data_floor.polys.size(); p++) {
+			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_floor.polys[p];
 
 			BakedMeshData::Poly bpoly;
 			bpoly.first_index = nav_mesh.indices.size();
@@ -1021,12 +1023,31 @@ bool NPMesh::bake(Node *p_node) {
 
 			for (u32 i = 0; i < poly.num_indices; i++) {
 				u32 idx = i + poly.first_index;
-				nav_mesh.indices.push_back(baked_mesh_data.indices[idx]);
+				nav_mesh.indices.push_back(baked_mesh_data_floor.indices[idx]);
 			}
 		}
-		for (uint32_t v = 0; v < baked_mesh_data.vertices.size(); v++) {
-			const NavPhysics::FPoint3 &vt = baked_mesh_data.vertices[v];
+		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
+			const NavPhysics::FPoint3 &vt = baked_mesh_data_floor.vertices[v];
 			nav_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
+		}
+
+		// CEILING
+		for (uint32_t p = 0; p < baked_mesh_data_ceiling.polys.size(); p++) {
+			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_ceiling.polys[p];
+
+			BakedMeshData::Poly bpoly;
+			bpoly.first_index = ceiling_mesh.indices.size();
+			bpoly.num_indices = poly.num_indices;
+			ceiling_mesh.polys.push_back(bpoly);
+
+			for (u32 i = 0; i < poly.num_indices; i++) {
+				u32 idx = i + poly.first_index;
+				ceiling_mesh.indices.push_back(baked_mesh_data_floor.indices[idx]);
+			}
+		}
+		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {
+			const NavPhysics::FPoint3 &vt = baked_mesh_data_ceiling.vertices[v];
+			ceiling_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
 		}
 
 #else
@@ -1039,9 +1060,9 @@ bool NPMesh::bake(Node *p_node) {
 				vertices,
 				indices,
 				nav_mesh);
-#endif
 
 		_build_recast_ceiling_mesh(*get_bake_params_agent().ptr(), *get_bake_params_mesh().ptr(), params, vertices, indices, ceiling_mesh);
+#endif
 
 		//bake_load(nav_mesh.vertices.ptr(), nav_mesh.vertices.size(), (const u32 *)nav_mesh.indices.ptr(), nav_mesh.indices.size());
 		bake_load(nav_mesh, ceiling_mesh);
