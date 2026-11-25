@@ -6,13 +6,15 @@
 namespace NavPhysics {
 
 Loader::SourceMeshData Simplifier::simplify(const Loader::SourceMeshData &p_source) {
+	return p_source;
+	
 	data.clear();
 
-	static bool toggle = false;
-	toggle = !toggle;
-	if (!toggle) {
-		return p_source;
-	}
+//	static bool toggle = false;
+//	toggle = !toggle;
+//	if (!toggle) {
+//		return p_source;
+//	}
 
 	load(p_source);
 	find_pairs();

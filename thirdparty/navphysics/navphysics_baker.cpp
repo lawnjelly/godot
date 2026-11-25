@@ -1568,7 +1568,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			voxels.clear();
 
-			log(String("Baker: baking tile ") + IPoint2(x, y) + ", contains " + tile.tris.size() + " tris.");
+			//log(String("Baker: baking tile ") + IPoint2(x, y) + ", contains " + tile.tris.size() + " tris.");
 			_bake_tile(tile, p_indices, p_verts);
 
 			_build_open_spans(parameters.agent_height);
@@ -1609,7 +1609,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			MAX(parameters.max_y_deviation, parameters.max_climb) + static_cast<freal>(0.05));
 
 	PostProcess pp;
-	pp.process(r_out_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps);
+	pp.process(r_out_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
 }
 
 } //namespace NavPhysics
