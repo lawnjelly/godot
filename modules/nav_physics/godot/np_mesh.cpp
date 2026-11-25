@@ -1040,9 +1040,9 @@ bool NPMesh::bake(Node *p_node) {
 			bpoly.num_indices = poly.num_indices;
 			ceiling_mesh.polys.push_back(bpoly);
 
-			for (u32 i = 0; i < poly.num_indices; i++) {
+			for (i32 i = poly.num_indices - 1; i >= 0; i--) {
 				u32 idx = i + poly.first_index;
-				ceiling_mesh.indices.push_back(baked_mesh_data_floor.indices[idx]);
+				ceiling_mesh.indices.push_back(baked_mesh_data_ceiling.indices[idx]);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {

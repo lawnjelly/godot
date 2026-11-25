@@ -873,7 +873,9 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 	for (u32 i = 0; i < count; ++i) {
 		open_spans[i].eroded = false;
 	}
-	if (erode_radius_voxels <= static_cast<freal>(0)) {
+	
+	if (is_ceiling || (erode_radius_voxels <= static_cast<freal>(0))) {
+//	if (erode_radius_voxels <= static_cast<freal>(0)) {
 		return;
 	}
 
@@ -1431,7 +1433,7 @@ void Baker::_insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walk
 	l.y_min = p_min_y;
 	l.y_max = p_max_y;
 	l.walkable_top = p_walkable_top;
-	l.walkable_bottom = p_walkable_bottom;	
+	l.walkable_bottom = p_walkable_bottom;
 
 	voxels.get_line_at_pos(IPoint2(x, y)).spans.push_back(l);
 }
@@ -1667,7 +1669,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		PostProcess pp;
 		pp.process(n == 0 ? r_out_floor_mesh : r_out_ceiling_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
 	}
-	
+
 	// Flip the ceiling so it points downward in the output.
 	for (u32 i = 0; i < r_out_ceiling_mesh.vertices.size(); ++i) {
 		r_out_ceiling_mesh.vertices[i].y = -r_out_ceiling_mesh.vertices[i].y;
