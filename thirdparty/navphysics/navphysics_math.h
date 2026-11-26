@@ -12,17 +12,18 @@ struct IPoint2;
 class Math {
 	static f32 _fabs(f32 p_v);
 	static f64 _fabs(f64 p_v);
-	
+
 	static f32 _floor(f32 p_v);
 	static f64 _floor(f64 p_v);
 	static f32 _ceil(f32 p_v);
 	static f64 _ceil(f64 p_v);
-	
-	
+
 	static f32 _sin(f32 p_v);
 	static f64 _sin(f64 p_v);
 	static f32 _cos(f32 p_v);
 	static f64 _cos(f64 p_v);
+	static f32 _tan(f32 p_v);
+	static f64 _tan(f64 p_v);
 
 public:
 	static constexpr f32 NP_CMP_EPSILON = 0.00001;
@@ -38,6 +39,7 @@ public:
 
 	static freal sin_real(freal p_v);
 	static freal cos_real(freal p_v);
+	static freal tan_real(freal p_v);
 
 	static freal fabs_real(freal p_v);
 	static f32 fabs32(f32 p_v);
@@ -45,10 +47,10 @@ public:
 	static u64 abs(i64 p_v);
 
 	static i32 round32(f32 p_v);
-	
+
 	static freal floor_real(freal p_v);
 	static freal ceil_real(freal p_v);
-	
+
 	static double pow(double p_v, double p_factor);
 	static float pow(float p_v, float p_factor);
 
@@ -63,6 +65,8 @@ public:
 	static f32 lerp_angle(f32 p_from, f32 p_to, f32 p_weight);
 	static f32 shift_angle(f32 p_from, f32 p_to, f32 p_max_change);
 	static f32 normalize_angle(f32 p_angle);
+
+	static freal deg2rad(freal p_degrees) { return p_degrees * (freal)(Math::NP_PI / 180.0); }
 
 	// Restriction is from 0 to 1.
 	static void restrict_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle, f32 p_restriction);

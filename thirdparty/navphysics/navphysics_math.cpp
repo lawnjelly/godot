@@ -36,6 +36,18 @@ freal Math::cos_real(freal p_v) {
 	return Math::_cos(p_v);
 }
 
+f32 Math::_tan(f32 p_v) {
+	return ::tanf(p_v);
+}
+
+f64 Math::_tan(f64 p_v) {
+	return ::tan(p_v);
+}
+
+freal Math::tan_real(freal p_v) {
+	return Math::_tan(p_v);
+}
+
 f32 Math::_cos(f32 p_v) {
 	return ::cosf(p_v);
 }
@@ -68,33 +80,27 @@ float Math::pow(float p_v, float p_factor) {
 	return ::powf(p_v, p_factor);
 }
 
-freal Math::floor_real(freal p_v)
-{
+freal Math::floor_real(freal p_v) {
 	return Math::_floor(p_v);
 }
 
-f32 Math::_floor(f32 p_v)
-{
+f32 Math::_floor(f32 p_v) {
 	return ::floorf(p_v);
 }
 
-f64 Math::_floor(f64 p_v)
-{
+f64 Math::_floor(f64 p_v) {
 	return ::floor(p_v);
 }
 
-f32 Math::_ceil(f32 p_v)
-{
+f32 Math::_ceil(f32 p_v) {
 	return ::ceilf(p_v);
 }
 
-f64 Math::_ceil(f64 p_v)
-{
+f64 Math::_ceil(f64 p_v) {
 	return ::ceil(p_v);
 }
 
-freal Math::ceil_real(freal p_v)
-{
+freal Math::ceil_real(freal p_v) {
 	return Math::_ceil(p_v);
 }
 
@@ -172,24 +178,22 @@ void Math::restrict_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle, f32 p_re
 		return;
 	}
 	NP_DEV_ASSERT(p_restriction <= 1);
-	
+
 	IPoint2 constrained = r_velocity;
 	constrain_velocity_to_angle(constrained, p_angle);
-	
-	if (p_restriction > 0.999f)
-	{
+
+	if (p_restriction > 0.999f) {
 		r_velocity = constrained;
 		return;
 	}
-	
+
 	r_velocity.lerp(constrained, p_restriction);
 }
 
 void Math::constrain_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle) {
-	
 	u64 sq_before = r_velocity.length_squared();
 	f32 length_before = Math::sqrt64(sq_before);
-	
+
 	FPoint2 vel = r_velocity.to_f32();
 
 	FPoint2 restrict_dir;
@@ -197,8 +201,7 @@ void Math::constrain_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle) {
 
 	f32 dot = restrict_dir.dot(vel);
 	f32 dot_normalized = length_before > 0 ? (dot / length_before) : 0;
-	
-	
+
 	f32 abs_dot = Math::fabs32(dot_normalized);
 
 	// Special case for 90 degrees to the
