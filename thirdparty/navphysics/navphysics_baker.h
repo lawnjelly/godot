@@ -180,6 +180,7 @@ private:
 	};
 
 	Parameters parameters;
+	Parameters parameters_ceiling;
 
 	struct Data {
 		freal tile_width = 5.0;

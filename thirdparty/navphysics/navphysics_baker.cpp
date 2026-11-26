@@ -1528,6 +1528,14 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	// Prevent artefacts by scaling max y deviation according to the step size.
 	parameters.max_y_deviation = parameters.max_climb * 0.6;
 
+	// Use separate bake parameters for ceiling, as ceilings are only used
+	// for ray casting upward to find the ceiling height, so they can have abrupt changes,
+	// and should not be eroded.
+	parameters_ceiling = parameters;
+	parameters_ceiling.max_climb = parameters.max_climb * 0.1;
+	parameters_ceiling.max_y_deviation = parameters.max_y_deviation * 0.1;
+	parameters_ceiling.agent_radius = 0;
+
 	NP_ERR_FAIL_COND((p_indices.size() % 3) != 0);
 	u32 num_tris = p_indices.size() / 3;
 
@@ -1634,7 +1642,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				bool is_ceiling = ceiling_run != 0;
 				_build_open_spans(parameters.agent_height, is_ceiling);
-				_link_open_spans(parameters.agent_height, parameters.max_climb);
+
+				freal max_climb = is_ceiling ? parameters_ceiling.max_climb : parameters.max_climb;
+				_link_open_spans(parameters.agent_height, max_climb);
 
 				// Measured in voxels.
 				_erode_walkable_area(parameters.agent_radius / parameters.voxel_cell_size, is_ceiling);
@@ -1667,11 +1677,13 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		}
 	}
 
-	const freal post_y_eps = MIN(
-			parameters.agent_height * static_cast<freal>(0.5),
-			MAX(parameters.max_y_deviation, parameters.max_climb) + static_cast<freal>(0.05));
-
 	for (u32 n = 0; n < 2; n++) {
+		const freal y_factor = n == 0 ? MAX(parameters.max_y_deviation, parameters.max_climb) : MAX(parameters_ceiling.max_y_deviation, parameters_ceiling.max_climb);
+
+		const freal post_y_eps = MIN(
+				parameters.agent_height * static_cast<freal>(0.5),
+				y_factor + static_cast<freal>(0.05));
+
 		PostProcess pp;
 		pp.process(n == 0 ? r_out_floor_mesh : r_out_ceiling_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
 	}
