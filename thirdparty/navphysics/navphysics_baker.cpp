@@ -1532,7 +1532,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	// for ray casting upward to find the ceiling height, so they can have abrupt changes,
 	// and should not be eroded.
 	parameters_ceiling = parameters;
-	parameters_ceiling.max_climb = 1.5 * parameters.voxel_cell_size * Math::tan_real(Math::deg2rad(parameters.walkable_slope));
+	parameters_ceiling.walkable_slope = 50.0; // 45 - 60 is reasonable hard coded.
+	parameters_ceiling.max_climb = 1.5 * parameters.voxel_cell_size * Math::tan_real(Math::deg2rad(parameters_ceiling.walkable_slope));
 	parameters_ceiling.max_y_deviation = 0.05;
 	parameters_ceiling.agent_radius = 0;
 

@@ -754,7 +754,8 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 
 			// The ceiling height must be adjusted for both the agent height,
 			// and the offset downward of the ceiling mesh from the ceiling (agent radius?).
-			height -= mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
+			height -= mesh.dist_float_to_fixed_point(r_agent.collision_height);
+			//height -= mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
 
 			r_agent.iterate_jump_after(*this, &height);
 			return;
@@ -1111,7 +1112,8 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 	
 	// The ceiling height must be adjusted for both the agent height,
 	// and the offset downward of the ceiling mesh from the ceiling (agent radius?).
-	i32 height = ceiling_height - mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
+	i32 height = ceiling_height - mesh.dist_float_to_fixed_point(r_agent.collision_height);
+	//i32 height = ceiling_height - mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
 	
 	// log(String("ceiling height is ") + ceiling_height + ", height is " + height + ", agent_height is " + r_agent.get_height());
 	
