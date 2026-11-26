@@ -873,9 +873,8 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 	for (u32 i = 0; i < count; ++i) {
 		open_spans[i].eroded = false;
 	}
-	
+
 	if (is_ceiling || (erode_radius_voxels <= static_cast<freal>(0))) {
-//	if (erode_radius_voxels <= static_cast<freal>(0)) {
 		return;
 	}
 
@@ -1387,6 +1386,9 @@ void Baker::_consolidate_spans(u32 p_line_id) {
 
 	const u32 count = l.spans.size();
 	if (count <= 1) {
+		if (count == 1) {
+			l.spans[0].walkable_bottom = false;
+		}
 		return;
 	}
 
@@ -1426,6 +1428,10 @@ void Baker::_consolidate_spans(u32 p_line_id) {
 
 	// 3. Shrink array to final merged count (no reallocation for trivially copyable LSpan)
 	l.spans.resize(write_idx + 1);
+
+	//  Special case, never create a ceiling on the bottom span.
+	// Ceiling is only useful above a floor, so we can save on polys here.
+	l.spans[0].walkable_bottom = false;
 }
 
 void Baker::_insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable_top, bool p_walkable_bottom) {

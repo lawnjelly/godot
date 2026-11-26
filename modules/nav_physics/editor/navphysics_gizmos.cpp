@@ -124,7 +124,7 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	// Display offset.
 	Vector3 off(0, 0.25, 0);
 	//Vector3 off(0, 0.25, 0);
-	Vector3 ceil_off(0, 0, 0);
+	Vector3 ceil_off(0, 0.25, 0);
 
 	{
 		//		PoolVector<Vector3>::Write tw = tmeshfaces.write();
