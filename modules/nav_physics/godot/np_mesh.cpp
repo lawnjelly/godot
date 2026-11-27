@@ -1001,6 +1001,9 @@ bool NPMesh::bake(Node *p_node) {
 			bake_params.agent_radius = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
 			bake_params.max_climb = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB);
 			bake_params.walkable_slope = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
+			bake_params.max_jump_height = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
+			bake_params.max_drop_height = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);
+
 			bake_params.contour_max_error_voxels = rpm->get_param(NPBakeParams_Mesh::PARAM_EDGE_MAX_ERROR);
 			bake_params.max_verts_per_poly = rpm->get_param(NPBakeParams_Mesh::PARAM_VERTS_PER_POLY);
 			bake_params.erode_ledges = rpm->get_bool_param(NPBakeParams_Mesh::BOOL_PARAM_ERODE_LEDGES);

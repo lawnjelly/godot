@@ -9,10 +9,12 @@ void NPBakeParams_Agent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_param", "param", "value"), &NPBakeParams_Agent::set_param);
 	ClassDB::bind_method(D_METHOD("get_param", "param"), &NPBakeParams_Agent::get_param);
 
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "agent_height", PROPERTY_HINT_RANGE, "0.01,500.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "agent_radius", PROPERTY_HINT_RANGE, "0.01,500.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_RADIUS);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "agent_max_climb", PROPERTY_HINT_RANGE, "0.01,500.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "agent_max_slope", PROPERTY_HINT_RANGE, "0.02,90.0,0.01"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "height", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "radius", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_RADIUS);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_climb", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_slope", PROPERTY_HINT_RANGE, "0.0,90.0,0.01"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_jump", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_drop", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);
 }
 
 NPBakeParams_Agent::Data::Data() {
@@ -20,6 +22,8 @@ NPBakeParams_Agent::Data::Data() {
 	params[PARAM_AGENT_RADIUS] = 0.5;
 	params[PARAM_AGENT_MAX_CLIMB] = 0.25;
 	params[PARAM_AGENT_MAX_SLOPE] = 45;
+	params[PARAM_AGENT_MAX_JUMP] = 2;
+	params[PARAM_AGENT_MAX_DROP] = 0; // unbounded.
 }
 
 ////////////////////////////////////////////////////////////
@@ -50,7 +54,7 @@ void NPBakeParams_Mesh::_bind_methods() {
 	//ADD_PROPERTYI(PropertyInfo(Variant::REAL, "exit_max_drop", PROPERTY_HINT_RANGE, "0.01,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_EXIT_MAX_DROP);
 
 	ADD_GROUP("Cells", "cell_");
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_size", PROPERTY_HINT_RANGE, "0.01,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_SIZE);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_size", PROPERTY_HINT_RANGE, "0.005,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_SIZE);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_height", PROPERTY_HINT_RANGE, "0.01,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_HEIGHT);
 
 	ADD_GROUP("Regions", "region_");
