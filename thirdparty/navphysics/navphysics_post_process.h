@@ -32,6 +32,13 @@ class PostProcess {
 	bool _is_diagonal_valid_xz(const Vector<u32> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const;
 
 public:
+	void mark_jump_up_edges(Baker::NavMeshData &r_mesh,
+			freal p_max_jump_height,
+			freal p_min_jump_height,
+			freal p_max_xz_dist,
+			freal p_split_margin,
+			freal p_voxel_cell_size,
+			u32 p_max_verts_per_poly = 6) const;
 	void remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps = 1e-3, freal p_y_eps = 0.05) const;
 	void enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_min_sin_angle = 1e-3) const;
 	void clean_small_polys(Baker::NavMeshData &r_mesh,
@@ -51,6 +58,12 @@ public:
 
 	void process(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly = 6, freal p_xz_eps = 1e-3, freal p_y_eps = 0.05, freal p_min_sin_angle = 1e-3, freal p_max_y_deviation = 0.20,
 			freal p_min_normal_len_sq = 1e-4) const {
+		// Just for safety, this should not get hit.
+		if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+			r_mesh.edge_flags.resize(r_mesh.indices.size());
+			r_mesh.edge_flags.fill(0);
+		}
+
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_bake_tiles", false);
 #endif

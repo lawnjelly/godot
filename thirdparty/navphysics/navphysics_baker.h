@@ -23,6 +23,12 @@ class Baker {
 
 public:
 	// FINAL OUTPUT
+	enum EdgeFlags : u8 {
+		EDGE_NONE = 0,
+		EDGE_JUMP_DOWN = 1 << 0,
+		EDGE_JUMP_UP = 1 << 1,
+	};
+
 	struct NavPoly {
 		u32 first_index = 0;
 		u32 num_indices = 0;
@@ -31,10 +37,12 @@ public:
 	struct NavMeshData {
 		Vector<FPoint3> vertices;
 		Vector<u32> indices;
+		Vector<u8> edge_flags; // Parallel to indices.
 		Vector<NavPoly> polys;
 		void clear() {
 			vertices.clear();
 			indices.clear();
+			edge_flags.clear();
 			polys.clear();
 		}
 	};
@@ -44,6 +52,8 @@ public:
 		freal agent_radius = 0.25;
 		freal agent_height = 1.0;
 		freal max_climb = 0.25;
+		freal max_jump_height = 1; // Max upward jump onto a ledge (<= 0 disables jump-up marking)
+		freal max_drop_height = 0; // Max downward drop off a ledge (<= 0 allows any drop with a floor below)
 		freal walkable_slope = 45;
 		u32 max_verts_per_poly = 6;
 		freal max_y_deviation = 0.08; // 0.02
@@ -78,6 +88,7 @@ private:
 		freal y = 0; // Exact float height
 		freal z = 0; // Core tile Z in [0 .. 128]
 		u16 neighbor_reg = 0; // Neighbor region_id across this edge (0 = solid wall / outer tile border)
+		u8 edge_flags = 0; // EdgeFlags for incoming segment (prev -> this)
 	};
 
 	struct RegionContour {
@@ -210,7 +221,8 @@ private:
 	void _link_open_spans(freal agent_height, freal agent_max_climb);
 	void _build_regions_monotone();
 	void _erode_walkable_area(freal erode_radius_voxels, bool is_ceiling);
-	void _trace_region_contours(Vector<RegionContour> &out_contours);
+	bool _is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const;
+	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down);
 	void _simplify_contour(RegionContour &contour, freal max_error_voxels, freal max_y_deviation);
 	void _point_segment_error_xz_y(const ContourVert &p, const ContourVert &a, const ContourVert &b, freal &r_xz_dist_sq, freal &r_y_err) const;
 
@@ -229,7 +241,7 @@ private:
 			std::unordered_map<WeldKey, u32, WeldKeyHash> &weld_map,
 			freal tile_core_origin_x, freal tile_core_origin_z,
 			freal cell_size, u32 max_verts_per_poly, freal max_y_deviation) const;
-	void _merge_small_regions(u32 min_region_area);	
+	void _merge_small_regions(u32 min_region_area);
 
 public:
 	void bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh);

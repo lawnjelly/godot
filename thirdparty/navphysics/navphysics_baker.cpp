@@ -53,7 +53,7 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 			}
 		}
 
-		_trace_region_contours(contours);
+		_trace_region_contours(contours, false);
 
 		Vector<u16> remap;
 		remap.resize(max_reg + 1);
@@ -504,9 +504,43 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 			if (poly.size() < 3)
 				continue;
 
-			// In navphysics_baker.cpp -> Baker::_build_tile_polygons
 			const u32 first_index = out_mesh.indices.size();
+			const u32 cvert_count = cverts.size();
 
+			// Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
+			for (u32 k = poly.size(); k > 0; --k) {
+				const u32 c_curr = poly[k - 1];
+				const u32 c_next = poly[(k >= 2) ? (k - 2) : (poly.size() - 1)];
+
+				// In contour order (c_next -> c_curr), cverts[c_curr] stores perimeter flags iff consecutive.
+				const u8 eflag = (c_curr == ((c_next + 1) % cvert_count)) ? cverts[c_curr].edge_flags : 0;
+
+				const ContourVert &cv = cverts[c_curr];
+				FPoint3 world_pt{
+					tile_core_origin_x + cv.x * cell_size,
+					cv.y,
+					tile_core_origin_z + cv.z * cell_size
+				};
+				const u32 v_idx = _get_or_add_welded_vertex(out_mesh, weld_map, world_pt);
+
+				if (out_mesh.indices.size() == first_index || out_mesh.indices[out_mesh.indices.size() - 1] != v_idx) {
+					out_mesh.indices.push_back(v_idx);
+					out_mesh.edge_flags.push_back(eflag);
+				} else {
+					// Previous vertex welded to v_idx (zero-length edge collapsed); keep outgoing edge's flag
+					out_mesh.edge_flags[out_mesh.edge_flags.size() - 1] = eflag;
+				}
+			}
+
+			// Collapse wrap-around duplicate if last vertex welded to first
+			u32 num_indices = out_mesh.indices.size() - first_index;
+			if (num_indices > 1 && out_mesh.indices[out_mesh.indices.size() - 1] == out_mesh.indices[first_index]) {
+				out_mesh.indices.remove(out_mesh.indices.size() - 1);
+				out_mesh.edge_flags.remove(out_mesh.edge_flags.size() - 1);
+				num_indices--;
+			}
+
+#if 0
 			// Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
 			for (u32 k = poly.size(); k > 0; --k) {
 				const ContourVert &cv = cverts[poly[k - 1]];
@@ -529,6 +563,7 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 				out_mesh.indices.remove(out_mesh.indices.size() - 1);
 				num_indices--;
 			}
+#endif
 
 			// Reject degenerate zero-area polygons (e.g. collinear 3-vertex slivers)
 			freal area2 = 0;
@@ -547,6 +582,7 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 				out_mesh.polys.push_back(nav_poly);
 			} else {
 				out_mesh.indices.resize(first_index);
+				out_mesh.edge_flags.resize(first_index);
 			}
 		}
 	}
@@ -571,10 +607,10 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 		const u32 prev = (i + n - 1) % n;
 		const ContourVert &v = contour.verts[i];
 
-		const bool portal_change = (v.neighbor_reg != contour.verts[(i + 1) % n].neighbor_reg);
-
 		const ContourVert &v_prev = contour.verts[prev];
 		const ContourVert &v_next = contour.verts[(i + 1) % n];
+
+		const bool portal_change = (v.neighbor_reg != v_next.neighbor_reg) || (v.edge_flags != v_next.edge_flags);
 
 		const bool on_x0 = (v.x <= 0) && (v_prev.x <= 0) && (v_next.x <= 0);
 		const bool on_x1 = (v.x >= 128) && (v_prev.x >= 128) && (v_next.x >= 128);
@@ -746,7 +782,83 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 	}
 }
 
-void Baker::_trace_region_contours(Vector<RegionContour> &out_contours) {
+bool Baker::_is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const {
+	constexpr u32 grid_dim = 192;
+	constexpr int CW_TO_CON[4] = { 0, 3, 1, 2 };
+	constexpr int CW_DX[4] = { -1, 0, 1, 0 };
+	constexpr int CW_DZ[4] = { 0, 1, 0, -1 };
+	constexpr freal WALL_EPS = static_cast<freal>(0.02);
+
+	const int con_dir = CW_TO_CON[p_cw_dir];
+	const int step_dx = CW_DX[p_cw_dir];
+	const int step_dz = CW_DZ[p_cw_dir];
+
+	u32 edge_idx = p_span_idx;
+	int ex = static_cast<int>(p_x);
+	int ez = static_cast<int>(p_z);
+
+	// If erode_ledges is enabled, walk outward through eroded spans to reach the actual boundary
+	if (parameters.erode_ledges) {
+		const u32 max_steps = static_cast<u32>(std::ceil(parameters.agent_radius / parameters.voxel_cell_size)) + 2;
+		u32 steps = 0;
+		while (open_spans[edge_idx].con[con_dir] != UINT32_MAX && steps < max_steps) {
+			const u32 next_idx = open_spans[edge_idx].con[con_dir];
+			if (!open_spans[next_idx].eroded) {
+				return false; // Reached walkable floor, not a ledge
+			}
+			edge_idx = next_idx;
+			ex += step_dx;
+			ez += step_dz;
+			steps++;
+		}
+	}
+
+	const OpenSpan &edge_span = open_spans[edge_idx];
+	if (edge_span.con[con_dir] != UINT32_MAX) {
+		return false;
+	}
+
+	const int nx = ex + step_dx;
+	const int nz = ez + step_dz;
+	if (nx < 0 || nx >= static_cast<int>(grid_dim) ||
+			nz < 0 || nz >= static_cast<int>(grid_dim)) {
+		return false;
+	}
+
+	// 1. Reject if a wall or overhang blocks the agent's body at the edge
+	const Line &nl = voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
+	const freal body_min = edge_span.y + WALL_EPS;
+	const freal body_max = edge_span.y + parameters.agent_height;
+	for (u32 k = 0; k < nl.spans.size(); ++k) {
+		const LSpan &ns = nl.spans[k];
+		if (ns.y_max > body_min && ns.y_min < body_max) {
+			return false;
+		}
+	}
+
+	// 2. Require a walkable landing surface below (check 1..2 voxels out to handle sloped box sides)
+	for (int probe = 1; probe <= 2; ++probe) {
+		const int px = ex + step_dx * probe;
+		const int pz = ez + step_dz * probe;
+		if (px < 0 || px >= static_cast<int>(grid_dim) ||
+				pz < 0 || pz >= static_cast<int>(grid_dim)) {
+			break;
+		}
+		const OpenCell &pcell = open_cells[static_cast<u32>(pz) * grid_dim + static_cast<u32>(px)];
+		for (u32 j = 0; j < pcell.count; ++j) {
+			const OpenSpan &landing = open_spans[pcell.index + j];
+			const freal drop = edge_span.y - landing.y;
+			if (drop > parameters.max_climb &&
+					(parameters.max_drop_height <= static_cast<freal>(0) || drop <= parameters.max_drop_height)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down) {
 	const u32 grid_dim = 192;
 	constexpr u32 CORE_MIN = 32;
 	constexpr u32 CORE_MAX = 160;
@@ -847,6 +959,11 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours) {
 						v.y = corner_y;
 
 						v.neighbor_reg = n_reg;
+
+						v.edge_flags = 0;
+						if (p_mark_jump_down && n_reg == 0 && _is_jump_down_edge(curr_idx, curr_x, curr_z, cw_dir)) {
+							v.edge_flags |= EDGE_JUMP_DOWN;
+						}
 
 						contour.verts.push_back(v);
 						cw_dir = (cw_dir + 1) & 3; // Turn clockwise (right)
@@ -1466,10 +1583,9 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 	const freal norm_y = e1z * e2x - e1x * e2z;
 	const freal norm_z = e1x * e2y - e1y * e2x;
 
-	const freal max_slope_deg = parameters.walkable_slope;
-
 	const freal len = Math::sqrt_real(norm_x * norm_x + norm_y * norm_y + norm_z * norm_z);
-	const freal cos_max_slope = Math::cos_real(max_slope_deg * static_cast<freal>(Math::NP_PI / 180.0));
+	const freal cos_max_slope_floor = Math::cos_real(parameters.walkable_slope * static_cast<freal>(Math::NP_PI / 180.0));
+	const freal cos_max_slope_ceiling = Math::cos_real(parameters_ceiling.walkable_slope * static_cast<freal>(Math::NP_PI / 180.0));
 
 	// Godot 3.x standard CW front faces have negative norm_y when facing +Y.
 	// (Use +norm_y instead of -norm_y if feeding CCW triangles.)
@@ -1479,8 +1595,8 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 	// If your level geometry has clean outward-facing normals,
 	// check the signed up-component so undersides of ceilings aren't marked walkable.
 	// Using abs(norm_y) works if you also filter headroom in _build_open_spans:
-	c.is_walkable_top = (signed_up >= cos_max_slope);
-	c.is_walkable_bottom = (-signed_up >= cos_max_slope);
+	c.is_walkable_top = (signed_up >= cos_max_slope_floor);
+	c.is_walkable_bottom = (-signed_up >= cos_max_slope_ceiling);
 
 	for (i32 i = 0; i < 3; ++i) {
 		i32 next = (i + 1) % 3;
@@ -1657,7 +1773,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				freal cell_size = parameters.voxel_cell_size;
 
 				// Trace perimeter contours and simplify jagged voxel edges
-				_trace_region_contours(contours);
+				_trace_region_contours(contours, !is_ceiling);
 				for (u32 i = 0; i < contours.size(); ++i) {
 					// Default 1.3 voxels irons out diagonal stair-stepping cleanly.
 					_simplify_contour(contours[i], curr_parameters.contour_max_error_voxels, curr_parameters.max_y_deviation);
@@ -1679,14 +1795,42 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	}
 
 	for (u32 n = 0; n < 2; n++) {
-		const freal y_factor = n == 0 ? MAX(parameters.max_y_deviation, parameters.max_climb) : MAX(parameters_ceiling.max_y_deviation, parameters_ceiling.max_climb);
+		const bool is_ceiling = (n == 1);
+		const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
 
 		const freal post_y_eps = MIN(
-				parameters.agent_height * static_cast<freal>(0.5),
-				y_factor + static_cast<freal>(0.05));
+				curr_parameters.agent_height * static_cast<freal>(0.5),
+				MAX(curr_parameters.max_y_deviation, curr_parameters.max_climb) + static_cast<freal>(0.05));
 
+		NavMeshData &mesh = is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh;
 		PostProcess pp;
-		pp.process(n == 0 ? r_out_floor_mesh : r_out_ceiling_mesh, parameters.max_verts_per_poly, static_cast<freal>(1e-3), post_y_eps, static_cast<freal>(1e-3), parameters.max_y_deviation, static_cast<freal>(1e-4));
+		pp.process(
+				mesh,
+				curr_parameters.max_verts_per_poly,
+				static_cast<freal>(1e-3),
+				post_y_eps,
+				static_cast<freal>(1e-3),
+				curr_parameters.max_y_deviation,
+				static_cast<freal>(1e-4));
+
+		if (!is_ceiling && curr_parameters.max_jump_height > static_cast<freal>(0)) {
+			const freal ledge_erode_pad = curr_parameters.erode_ledges ? curr_parameters.agent_radius : static_cast<freal>(0);
+			const freal max_xz_dist = curr_parameters.agent_radius + ledge_erode_pad + curr_parameters.voxel_cell_size * static_cast<freal>(2.5);
+			const freal min_jump_dy = MAX(static_cast<freal>(0.05), curr_parameters.max_climb * static_cast<freal>(0.5));
+			const freal split_margin = MAX(curr_parameters.voxel_cell_size * static_cast<freal>(2.0), curr_parameters.agent_radius * static_cast<freal>(0.5));
+
+			pp.mark_jump_up_edges(
+					mesh,
+					curr_parameters.max_jump_height,
+					min_jump_dy,
+					max_xz_dist,
+					split_margin,
+					curr_parameters.voxel_cell_size,
+					curr_parameters.max_verts_per_poly);
+#ifdef NP_DEV_ENABLED
+			PostProcess::validate_mesh(mesh, "after_jump_up", true);
+#endif
+		}
 	}
 
 	// Flip the ceiling so it points downward in the output.

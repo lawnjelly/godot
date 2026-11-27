@@ -114,10 +114,344 @@ bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_
 }
 #endif
 
+void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
+		freal p_max_jump_height,
+		freal p_min_jump_height,
+		freal p_max_xz_dist,
+		freal p_split_margin,
+		freal p_voxel_cell_size,
+		u32 p_max_verts_per_poly) const {
+	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
+		return;
+	}
+	if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+		r_mesh.edge_flags.resize(r_mesh.indices.size());
+		for (u32 i = 0; i < r_mesh.edge_flags.size(); ++i) {
+			r_mesh.edge_flags[i] = Baker::EDGE_NONE;
+		}
+	}
+
+	// 1. Build directed edge set and clear any flags on internal / tile-seam edges
+	std::unordered_map<u64, u8> directed_edges;
+	directed_edges.reserve(r_mesh.indices.size());
+	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &poly = r_mesh.polys[p];
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const u32 u = r_mesh.indices[poly.first_index + k];
+			const u32 v = r_mesh.indices[poly.first_index + ((k + 1) % poly.num_indices)];
+			directed_edges[_make_edge_key(u, v)] = 1;
+		}
+	}
+
+	struct BoundaryEdge {
+		u32 poly_idx = 0;
+		u32 edge_idx = 0;
+		FPoint3 a;
+		FPoint3 b;
+		freal tx = 0, tz = 0; // Unit tangent A -> B in XZ
+		freal nx = 0, nz = 0; // Unit outward normal in XZ (CW poly => (dz, -dx))
+		freal len = 0;
+		bool is_jump_down = false;
+	};
+
+	Vector<BoundaryEdge> boundary_edges;
+	Vector<u32> jump_down_indices;
+
+	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &poly = r_mesh.polys[p];
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const u32 idx_pos = poly.first_index + k;
+			const u32 u = r_mesh.indices[idx_pos];
+			const u32 v = r_mesh.indices[poly.first_index + ((k + 1) % poly.num_indices)];
+			if (directed_edges.count(_make_edge_key(v, u)) != 0) {
+				r_mesh.edge_flags[idx_pos] = Baker::EDGE_NONE;
+				continue;
+			}
+
+			const FPoint3 &A = r_mesh.vertices[u];
+			const FPoint3 &B = r_mesh.vertices[v];
+			const freal dx = B.x - A.x;
+			const freal dz = B.z - A.z;
+			const freal len = std::sqrt(dx * dx + dz * dz);
+			if (len <= static_cast<freal>(1e-6)) {
+				continue;
+			}
+
+			BoundaryEdge be;
+			be.poly_idx = p;
+			be.edge_idx = k;
+			be.a = A;
+			be.b = B;
+			be.tx = dx / len;
+			be.tz = dz / len;
+			be.nx = dz / len;
+			be.nz = -dx / len;
+			be.len = len;
+			be.is_jump_down = (r_mesh.edge_flags[idx_pos] & Baker::EDGE_JUMP_DOWN) != 0;
+
+			const u32 be_idx = boundary_edges.size();
+			boundary_edges.push_back(be);
+			if (be.is_jump_down) {
+				jump_down_indices.push_back(be_idx);
+			}
+		}
+	}
+
+	if (jump_down_indices.is_empty()) {
+		return;
+	}
+
+	// Copy polys into editable vectors so partial boundary overlaps can split cleanly
+	Vector<Vector<u32>> polys;
+	Vector<Vector<u8>> poly_flags;
+	polys.resize(r_mesh.polys.size());
+	poly_flags.resize(r_mesh.polys.size());
+	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &np = r_mesh.polys[p];
+		polys[p].resize(np.num_indices);
+		poly_flags[p].resize(np.num_indices);
+		for (u32 k = 0; k < np.num_indices; ++k) {
+			polys[p][k] = r_mesh.indices[np.first_index + k];
+			poly_flags[p][k] = r_mesh.edge_flags[np.first_index + k];
+		}
+	}
+
+	// Splits edge `edge_k` of `polys[p_idx]` at `t` in (0, 1).
+	// `polys[p_idx]` keeps the prefix [0..t] (its edge moves to `polys[p_idx].size() - 2`).
+	// A new polygon is appended holding the suffix [t..1] at edge index `0`.
+	auto split_poly_edge = [&](u32 p_idx, u32 edge_k, freal t, u32 &out_prefix_edge_k, u32 &out_suffix_poly) {
+		Vector<u32> &poly = polys[p_idx];
+		Vector<u8> &flags = poly_flags[p_idx];
+		const u32 m = poly.size();
+		const u32 k_next = (edge_k + 1) % m;
+		const u32 u = poly[edge_k];
+		const u32 v = poly[k_next];
+		const u8 orig_flag = flags[edge_k];
+
+		const FPoint3 &A = r_mesh.vertices[u];
+		const FPoint3 &B = r_mesh.vertices[v];
+		const u32 mid_idx = r_mesh.vertices.size();
+		r_mesh.vertices.push_back(FPoint3{
+				A.x + t * (B.x - A.x),
+				A.y + t * (B.y - A.y),
+				A.z + t * (B.z - A.z) });
+
+		const u32 opp = (edge_k + (m + 1) / 2) % m;
+
+		Vector<u32> prefix_poly;
+		Vector<u8> prefix_flags;
+		u32 cur = opp;
+		while (cur != edge_k) {
+			prefix_poly.push_back(poly[cur]);
+			prefix_flags.push_back(flags[cur]);
+			cur = (cur + 1) % m;
+		}
+		prefix_poly.push_back(poly[edge_k]);
+		prefix_flags.push_back(orig_flag); // prefix edge (u -> mid_idx)
+		prefix_poly.push_back(mid_idx);
+		prefix_flags.push_back(Baker::EDGE_NONE); // internal chord (mid_idx -> opp)
+
+		Vector<u32> suffix_poly;
+		Vector<u8> suffix_flags;
+		suffix_poly.push_back(mid_idx);
+		suffix_flags.push_back(orig_flag); // suffix edge (mid_idx -> v)
+		cur = k_next;
+		while (cur != opp) {
+			suffix_poly.push_back(poly[cur]);
+			suffix_flags.push_back(flags[cur]);
+			cur = (cur + 1) % m;
+		}
+		suffix_poly.push_back(poly[opp]);
+		suffix_flags.push_back(Baker::EDGE_NONE); // internal chord (opp -> mid_idx)
+
+		polys[p_idx] = prefix_poly;
+		poly_flags[p_idx] = prefix_flags;
+		out_prefix_edge_k = prefix_poly.size() - 2;
+		out_suffix_poly = polys.size();
+		polys.push_back(suffix_poly);
+		poly_flags.push_back(suffix_flags);
+	};
+
+	struct Interval {
+		freal s0 = 0;
+		freal s1 = 0;
+		bool operator<(const Interval &o) const {
+			return s0 < o.s0;
+		}
+	};
+
+	const freal min_back_dist = -p_voxel_cell_size;
+	const freal min_jump_edge_len = MAX(p_voxel_cell_size, static_cast<freal>(0.05));
+	Vector<Interval> intervals;
+
+	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
+		const BoundaryEdge &L = boundary_edges[bi];
+		intervals.clear();
+
+		for (u32 ji = 0; ji < jump_down_indices.size(); ++ji) {
+			const u32 uj = jump_down_indices[ji];
+			if (uj == bi) {
+				continue;
+			}
+			const BoundaryEdge &U = boundary_edges[uj];
+
+			// 1. Facing check: outward normals point roughly opposite
+			if ((L.nx * U.nx + L.nz * U.nz) >= static_cast<freal>(-0.3)) {
+				continue;
+			}
+
+			// 2. Clip U (C -> D) to the signed-distance band [min_back_dist, p_max_xz_dist] in front of L
+			const freal dC = (U.a.x - L.a.x) * L.nx + (U.a.z - L.a.z) * L.nz;
+			const freal dD = (U.b.x - L.a.x) * L.nx + (U.b.z - L.a.z) * L.nz;
+			freal t0 = 0, t1 = 1;
+
+			auto clip_band = [&](freal d0, freal d1, freal bound, bool keep_less) -> bool {
+				const bool in0 = keep_less ? (d0 <= bound) : (d0 >= bound);
+				const bool in1 = keep_less ? (d1 <= bound) : (d1 >= bound);
+				if (!in0 && !in1) {
+					return false;
+				}
+				if (in0 != in1) {
+					const freal t = (bound - d0) / (d1 - d0);
+					if (in0) {
+						t1 = MIN(t1, t);
+					} else {
+						t0 = MAX(t0, t);
+					}
+				}
+				return t0 <= t1;
+			};
+
+			if (!clip_band(dC, dD, p_max_xz_dist, true) || !clip_band(dC, dD, min_back_dist, false)) {
+				continue;
+			}
+
+			// 3. Project clipped U segment onto L's tangent [0, 1]
+			const FPoint3 C_clip{
+				U.a.x + t0 * (U.b.x - U.a.x),
+				U.a.y + t0 * (U.b.y - U.a.y),
+				U.a.z + t0 * (U.b.z - U.a.z)
+			};
+			const FPoint3 D_clip{
+				U.a.x + t1 * (U.b.x - U.a.x),
+				U.a.y + t1 * (U.b.y - U.a.y),
+				U.a.z + t1 * (U.b.z - U.a.z)
+			};
+
+			const freal sC = ((C_clip.x - L.a.x) * L.tx + (C_clip.z - L.a.z) * L.tz) / L.len;
+			const freal sD = ((D_clip.x - L.a.x) * L.tx + (D_clip.z - L.a.z) * L.tz) / L.len;
+			const freal s0 = MAX(static_cast<freal>(0), MIN(sC, sD));
+			const freal s1 = MIN(static_cast<freal>(1), MAX(sC, sD));
+			if ((s1 - s0) * L.len < min_jump_edge_len) {
+				continue;
+			}
+
+			// 4. Height check at the overlapping midpoint
+			const freal s_mid = static_cast<freal>(0.5) * (s0 + s1);
+			const freal yL = L.a.y + s_mid * (L.b.y - L.a.y);
+			const freal yU = static_cast<freal>(0.5) * (C_clip.y + D_clip.y);
+			const freal dy = yU - yL;
+			if (dy <= p_min_jump_height || dy > p_max_jump_height) {
+				continue;
+			}
+
+			intervals.push_back({ s0, s1 });
+		}
+
+		if (intervals.is_empty()) {
+			continue;
+		}
+
+		// Merge overlapping/adjacent intervals on L
+		intervals.sort();
+		const freal merge_gap_s = p_split_margin / L.len;
+		Vector<Interval> merged;
+		merged.push_back(intervals[0]);
+		for (u32 i = 1; i < intervals.size(); ++i) {
+			Interval &back = merged[merged.size() - 1];
+			if (intervals[i].s0 <= back.s1 + merge_gap_s) {
+				back.s1 = MAX(back.s1, intervals[i].s1);
+			} else {
+				merged.push_back(intervals[i]);
+			}
+		}
+
+		// Apply splits from highest s1 down to lowest s0 so prefix tracking stays exact
+		u32 cur_poly = L.poly_idx;
+		u32 cur_edge = L.edge_idx;
+		freal scale = 1.0;
+
+		for (u32 mi = merged.size(); mi > 0; --mi) {
+			freal s0 = merged[mi - 1].s0;
+			freal s1 = merged[mi - 1].s1;
+
+			if (s0 <= merge_gap_s) {
+				s0 = 0;
+			}
+			if (s1 >= scale - merge_gap_s) {
+				s1 = scale;
+			}
+			if ((s1 - s0) * L.len < min_jump_edge_len) {
+				continue;
+			}
+
+			u32 jump_poly = cur_poly;
+			u32 jump_edge = cur_edge;
+
+			if (s1 < scale) {
+				const freal t1 = s1 / scale;
+				u32 dummy_suffix = 0;
+				split_poly_edge(cur_poly, cur_edge, t1, cur_edge, dummy_suffix);
+				scale = s1;
+				jump_poly = cur_poly;
+				jump_edge = cur_edge;
+			}
+
+			if (s0 > static_cast<freal>(0)) {
+				const freal t0 = s0 / scale;
+				u32 suffix_poly = 0;
+				split_poly_edge(cur_poly, cur_edge, t0, cur_edge, suffix_poly);
+				scale = s0;
+				jump_poly = suffix_poly;
+				jump_edge = 0;
+			}
+
+			poly_flags[jump_poly][jump_edge] |= Baker::EDGE_JUMP_UP;
+		}
+	}
+
+	// Rebuild flat buffers
+	Vector<u32> new_indices;
+	Vector<u8> new_edge_flags;
+	Vector<Baker::NavPoly> new_polys;
+	for (u32 p = 0; p < polys.size(); ++p) {
+		Baker::NavPoly np;
+		np.first_index = new_indices.size();
+		np.num_indices = polys[p].size();
+		for (u32 k = 0; k < np.num_indices; ++k) {
+			new_indices.push_back(polys[p][k]);
+			new_edge_flags.push_back(poly_flags[p][k]);
+		}
+		new_polys.push_back(np);
+	}
+
+	r_mesh.indices = new_indices;
+	r_mesh.edge_flags = new_edge_flags;
+	r_mesh.polys = new_polys;
+
+	if (p_max_verts_per_poly >= 3) {
+		cap_poly_vertices(r_mesh, p_max_verts_per_poly);
+	}
+}
+
 void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly,
 		freal p_min_normal_len_sq, freal p_max_y_deviation, freal p_min_sin_angle) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
+	}
+	if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+		r_mesh.edge_flags.resize(r_mesh.indices.size());
+		r_mesh.edge_flags.fill(0);
 	}
 
 	auto calc_newell_len_sq = [&](const Vector<u32> &poly) -> freal {
@@ -206,12 +540,16 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	};
 
 	Vector<Vector<u32>> polys;
+	Vector<Vector<u8>> poly_flags;
 	polys.resize(r_mesh.polys.size());
+	poly_flags.resize(r_mesh.polys.size());
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &np = r_mesh.polys[p];
 		polys[p].resize(np.num_indices);
+		poly_flags[p].resize(np.num_indices);
 		for (u32 k = 0; k < np.num_indices; ++k) {
 			polys[p][k] = r_mesh.indices[np.first_index + k];
+			poly_flags[p][k] = r_mesh.edge_flags[np.first_index + k];
 		}
 	}
 
@@ -268,15 +606,24 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 
 			if (best_j != UINT32_MAX) {
 				const Vector<u32> &pb = polys[best_j];
+				const Vector<u8> &pa_flags = poly_flags[i];
+				const Vector<u8> &pb_flags = poly_flags[best_j];
 				Vector<u32> merged;
+				Vector<u8> merged_flags;
 				for (u32 k = 1; k < pa.size(); ++k) {
-					merged.push_back(pa[(best_ea + k) % pa.size()]);
+					const u32 idx = (best_ea + k) % pa.size();
+					merged.push_back(pa[idx]);
+					merged_flags.push_back(pa_flags[idx]);
 				}
 				for (u32 k = 1; k < pb.size(); ++k) {
-					merged.push_back(pb[(best_eb + k) % pb.size()]);
+					const u32 idx = (best_eb + k) % pb.size();
+					merged.push_back(pb[idx]);
+					merged_flags.push_back(pb_flags[idx]);
 				}
 				polys[i] = merged;
+				poly_flags[i] = merged_flags;
 				polys.remove(best_j);
+				poly_flags.remove(best_j);
 				merged_any = true;
 				break;
 			}
@@ -325,6 +672,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 
 			if (shared_arcs == 0 || (shared_arcs == 1 && any_unshared)) {
 				polys.remove(p);
+				poly_flags.remove(p);
 				removed_any = true;
 				break;
 			}
@@ -332,6 +680,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	}
 
 	Vector<u32> new_indices;
+	Vector<u8> new_edge_flags;
 	Vector<Baker::NavPoly> new_polys;
 	for (u32 p = 0; p < polys.size(); ++p) {
 		Baker::NavPoly np;
@@ -339,11 +688,13 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 		np.num_indices = polys[p].size();
 		for (u32 k = 0; k < np.num_indices; ++k) {
 			new_indices.push_back(polys[p][k]);
+			new_edge_flags.push_back(poly_flags[p][k]);
 		}
 		new_polys.push_back(np);
 	}
 
 	r_mesh.indices = new_indices;
+	r_mesh.edge_flags = new_edge_flags;
 	r_mesh.polys = new_polys;
 }
 
@@ -351,10 +702,20 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
+	if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+		r_mesh.edge_flags.resize(r_mesh.indices.size());
+		r_mesh.edge_flags.fill(0);
+	}
+
+	struct PolyWork {
+		Vector<u32> verts;
+		Vector<u8> flags;
+	};
 
 	Vector<u32> new_indices;
+	Vector<u8> new_edge_flags;
 	Vector<Baker::NavPoly> new_polys;
-	Vector<Vector<u32>> pending;
+	Vector<PolyWork> pending;
 	Vector<bool> is_bad;
 
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -364,17 +725,20 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 		}
 
 		pending.clear();
-		Vector<u32> root;
-		root.resize(poly.num_indices);
+		PolyWork root;
+		root.verts.resize(poly.num_indices);
+		root.flags.resize(poly.num_indices);
 		for (u32 k = 0; k < poly.num_indices; ++k) {
-			root[k] = r_mesh.indices[poly.first_index + k];
+			root.verts[k] = r_mesh.indices[poly.first_index + k];
+			root.flags[k] = r_mesh.edge_flags[poly.first_index + k];
 		}
 		pending.push_back(root);
 
 		while (!pending.is_empty()) {
 			const u32 last_idx = pending.size() - 1;
-			Vector<u32> curr = pending[last_idx];
+			PolyWork curr_work = pending[last_idx];
 			pending.remove(last_idx);
+			const Vector<u32> &curr = curr_work.verts;
 
 			const u32 m = curr.size();
 			if (m < 3) {
@@ -397,6 +761,7 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				out_poly.num_indices = 3;
 				for (u32 k = 0; k < 3; ++k) {
 					new_indices.push_back(curr[k]);
+					new_edge_flags.push_back(curr_work.flags[k]);
 				}
 				new_polys.push_back(out_poly);
 				continue;
@@ -441,6 +806,7 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				out_poly.num_indices = m;
 				for (u32 k = 0; k < m; ++k) {
 					new_indices.push_back(curr[k]);
+					new_edge_flags.push_back(curr_work.flags[k]);
 				}
 				new_polys.push_back(out_poly);
 				continue;
@@ -496,6 +862,7 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				out_poly.num_indices = m;
 				for (u32 k = 0; k < m; ++k) {
 					new_indices.push_back(curr[k]);
+					new_edge_flags.push_back(curr_work.flags[k]);
 				}
 				new_polys.push_back(out_poly);
 				continue;
@@ -509,17 +876,20 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				hi = tmp;
 			}
 
-			Vector<u32> sub1;
+			PolyWork sub1;
 			for (u32 k = lo; k <= hi; ++k) {
-				sub1.push_back(curr[k]);
+				sub1.verts.push_back(curr[k]);
+				sub1.flags.push_back((k < hi) ? curr_work.flags[k] : Baker::EDGE_NONE);
 			}
 
-			Vector<u32> sub2;
+			PolyWork sub2;
 			for (u32 k = hi; k < m; ++k) {
-				sub2.push_back(curr[k]);
+				sub2.verts.push_back(curr[k]);
+				sub2.flags.push_back(curr_work.flags[k]);
 			}
 			for (u32 k = 0; k <= lo; ++k) {
-				sub2.push_back(curr[k]);
+				sub2.verts.push_back(curr[k]);
+				sub2.flags.push_back((k < lo) ? curr_work.flags[k] : Baker::EDGE_NONE);
 			}
 
 			pending.push_back(sub2);
@@ -528,6 +898,7 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 	}
 
 	r_mesh.indices = new_indices;
+	r_mesh.edge_flags = new_edge_flags;
 	r_mesh.polys = new_polys;
 }
 
@@ -628,6 +999,10 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
+	if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+		r_mesh.edge_flags.resize(r_mesh.indices.size());
+		r_mesh.edge_flags.fill(0);
+	}
 
 	// 1. Collect all directed edges across the entire mesh
 	std::unordered_map<u64, u8> directed_edges;
@@ -677,6 +1052,7 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 	const freal xz_eps_sq = p_xz_eps * p_xz_eps;
 	Vector<SplitVert> splits;
 	Vector<u32> new_indices;
+	Vector<u8> new_edge_flags;
 
 	// 3. Rebuild flat indices buffer while inserting collinear T-junction vertices
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -686,13 +1062,17 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 		const u32 new_first = new_indices.size();
 
 		for (u32 k = 0; k < old_count; ++k) {
-			const u32 u = r_mesh.indices[old_first + k];
+			const u32 idx_pos = old_first + k;
+			const u32 u = r_mesh.indices[idx_pos];
 			const u32 v = r_mesh.indices[old_first + ((k + 1) % old_count)];
+			const bool has_twin = (directed_edges.count(_make_edge_key(v, u)) != 0);
+			const u8 eflag = has_twin ? Baker::EDGE_NONE : r_mesh.edge_flags[idx_pos];
 
 			new_indices.push_back(u);
+			new_edge_flags.push_back(eflag);
 
 			// Skip edges that already have an exact twin (v -> u)
-			if (directed_edges.count(_make_edge_key(v, u)) != 0) {
+			if (has_twin) {
 				continue;
 			}
 
@@ -767,6 +1147,7 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 				splits.sort();
 				for (u32 s = 0; s < splits.size(); ++s) {
 					new_indices.push_back(splits[s].v_idx);
+					new_edge_flags.push_back(eflag);
 				}
 			}
 		}
@@ -776,11 +1157,16 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 	}
 
 	r_mesh.indices = new_indices;
+	r_mesh.edge_flags = new_edge_flags;
 }
 
 void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
+	}
+	if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
+		r_mesh.edge_flags.resize(r_mesh.indices.size());
+		r_mesh.edge_flags.fill(0);
 	}
 
 	const u32 max_verts = MAX(static_cast<u32>(3), p_max_verts_per_poly);
@@ -796,9 +1182,15 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 		return;
 	}
 
+	struct PolyWork {
+		Vector<u32> verts;
+		Vector<u8> flags;
+	};
+
 	Vector<u32> new_indices;
+	Vector<u8> new_edge_flags;
 	Vector<Baker::NavPoly> new_polys;
-	Vector<Vector<u32>> pending;
+	Vector<PolyWork> pending;
 
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = r_mesh.polys[p];
@@ -809,23 +1201,27 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 			out_poly.num_indices = poly.num_indices;
 			for (u32 k = 0; k < poly.num_indices; ++k) {
 				new_indices.push_back(r_mesh.indices[poly.first_index + k]);
+				new_edge_flags.push_back(r_mesh.edge_flags[poly.first_index + k]);
 			}
 			new_polys.push_back(out_poly);
 			continue;
 		}
 
 		pending.clear();
-		Vector<u32> root;
-		root.resize(poly.num_indices);
+		PolyWork root;
+		root.verts.resize(poly.num_indices);
+		root.flags.resize(poly.num_indices);
 		for (u32 k = 0; k < poly.num_indices; ++k) {
-			root[k] = r_mesh.indices[poly.first_index + k];
+			root.verts[k] = r_mesh.indices[poly.first_index + k];
+			root.flags[k] = r_mesh.edge_flags[poly.first_index + k];
 		}
 		pending.push_back(root);
 
 		while (!pending.is_empty()) {
 			const u32 last_idx = pending.size() - 1;
-			Vector<u32> curr = pending[last_idx];
+			PolyWork curr_work = pending[last_idx];
 			pending.remove(last_idx);
+			const Vector<u32> &curr = curr_work.verts;
 
 			const u32 m = curr.size();
 			if (m < 3) {
@@ -837,6 +1233,7 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 				out_poly.num_indices = m;
 				for (u32 k = 0; k < m; ++k) {
 					new_indices.push_back(curr[k]);
+					new_edge_flags.push_back(curr_work.flags[k]);
 				}
 				new_polys.push_back(out_poly);
 				continue;
@@ -897,22 +1294,26 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 				out_poly.num_indices = m;
 				for (u32 k = 0; k < m; ++k) {
 					new_indices.push_back(curr[k]);
+					new_edge_flags.push_back(curr_work.flags[k]);
 				}
 				new_polys.push_back(out_poly);
 				continue;
 			}
 
-			Vector<u32> sub1;
+			PolyWork sub1;
 			for (u32 k = best_i; k <= best_j; ++k) {
-				sub1.push_back(curr[k]);
+				sub1.verts.push_back(curr[k]);
+				sub1.flags.push_back((k < best_j) ? curr_work.flags[k] : Baker::EDGE_NONE);
 			}
 
-			Vector<u32> sub2;
+			PolyWork sub2;
 			for (u32 k = best_j; k < m; ++k) {
-				sub2.push_back(curr[k]);
+				sub2.verts.push_back(curr[k]);
+				sub2.flags.push_back(curr_work.flags[k]);
 			}
 			for (u32 k = 0; k <= best_i; ++k) {
-				sub2.push_back(curr[k]);
+				sub2.verts.push_back(curr[k]);
+				sub2.flags.push_back((k < best_i) ? curr_work.flags[k] : Baker::EDGE_NONE);
 			}
 
 			pending.push_back(sub2);
@@ -921,6 +1322,7 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	}
 
 	r_mesh.indices = new_indices;
+	r_mesh.edge_flags = new_edge_flags;
 	r_mesh.polys = new_polys;
 }
 
