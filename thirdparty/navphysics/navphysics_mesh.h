@@ -473,27 +473,32 @@ private:
 	TraceResult recursive_trace(i32 p_depth, IPoint2 p_from, const IPoint2 &p_to, u32 p_poly_id, TraceInfo &r_info) const;
 
 	IPoint2 _calculate_position_along_wall(u32 p_wall_id, freal p_fraction) const;
-	
-	enum class CrossLinkResult
-	{
+
+	enum class CrossLinkResult {
 		FAILED,
 		CROSSED_TO_NEW_MESH,
 		CROSSED_INTERNAL,
 	};
-	
+
 	CrossLinkResult cross_internal_or_external_link(u32 p_wall_id, const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 	freal _calculate_jump_range_from_momentum(freal p_momentum, bool p_apply_minimum) const;
 	i32 _estimate_height_after_ledge_jump(const Agent &p_agent, i32 p_agent_height, freal p_forward_velocity, freal p_dist_to_ledge) const;
-	
-	enum class JumpWithinMeshResult
-	{
+
+	enum class JumpWithinMeshResult {
 		FAILED,
 		CROSSED_TO_WALL,
 		CROSSED_TO_POLY,
 	};
-	
+
 	JumpWithinMeshResult jump_within_mesh(Agent &r_agent, u32 p_source_wall_id, const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
-	bool _can_jump_to_wall(u32 p_dest_wall_id, const IPoint2 &p_from, IPoint2 &p_to, i32 p_agent_height, i32 p_agent_jump_height, bool p_on_floor) const;
+
+	enum class CanJumpToWallResult {
+		FAILED,
+		NEEDS_JUMP,
+		SUCCESS,
+	};
+
+	CanJumpToWallResult _can_jump_to_wall(u32 p_dest_wall_id, const IPoint2 &p_from, IPoint2 &p_to, i32 p_agent_height, i32 p_agent_jump_height, bool p_on_floor) const;
 	bool move_to_new_mesh(const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 	bool bounce_on_wall(u32 p_wall_id, IPoint2 &r_vel, float &r_momentum) const;
 
@@ -523,7 +528,7 @@ private:
 		r_a = get_vert(ind_a);
 		r_b = get_vert(ind_b);
 	}
-	
+
 	void get_swapped_wall_verts(u32 p_wall_id, IPoint2 &r_a, IPoint2 &r_b) const {
 		u32 ind_a = get_ind(p_wall_id);
 		u32 ind_b = get_ind_next(p_wall_id);
