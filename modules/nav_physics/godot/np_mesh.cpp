@@ -982,7 +982,7 @@ bool NPMesh::bake(Node *p_node) {
 	print_line("Baked " + itos(vertices.size()) + " vertices, " + itos(indices.size()) + " indices.");
 
 	if (vertices.size() > 0 && indices.size() > 0) {
-		BakedMeshData nav_mesh;
+		BakedMeshData floor_mesh;
 		BakedMeshData ceiling_mesh;
 
 #define TEST_NEW_BAKER
@@ -1017,18 +1017,20 @@ bool NPMesh::bake(Node *p_node) {
 			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_floor.polys[p];
 
 			BakedMeshData::Poly bpoly;
-			bpoly.first_index = nav_mesh.indices.size();
+			bpoly.first_index = floor_mesh.indices.size();
 			bpoly.num_indices = poly.num_indices;
-			nav_mesh.polys.push_back(bpoly);
+			floor_mesh.polys.push_back(bpoly);
 
 			for (u32 i = 0; i < poly.num_indices; i++) {
 				u32 idx = i + poly.first_index;
-				nav_mesh.indices.push_back(baked_mesh_data_floor.indices[idx]);
+				const NavPhysics::Baker::NavPolyVert &npv = baked_mesh_data_floor.poly_verts[idx];
+				floor_mesh.indices.push_back(npv.vert);
+				floor_mesh.loader_edge_flags.push_back(npv.edge_flags);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
 			const NavPhysics::FPoint3 &vt = baked_mesh_data_floor.vertices[v];
-			nav_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
+			floor_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
 		}
 
 		// CEILING
@@ -1042,7 +1044,7 @@ bool NPMesh::bake(Node *p_node) {
 
 			for (i32 i = poly.num_indices - 1; i >= 0; i--) {
 				u32 idx = i + poly.first_index;
-				ceiling_mesh.indices.push_back(baked_mesh_data_ceiling.indices[idx]);
+				ceiling_mesh.indices.push_back(baked_mesh_data_ceiling.poly_verts[idx].vert);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {
@@ -1065,7 +1067,7 @@ bool NPMesh::bake(Node *p_node) {
 #endif
 
 		//bake_load(nav_mesh.vertices.ptr(), nav_mesh.vertices.size(), (const u32 *)nav_mesh.indices.ptr(), nav_mesh.indices.size());
-		bake_load(nav_mesh, ceiling_mesh);
+		bake_load(floor_mesh, ceiling_mesh);
 	}
 
 #ifdef TOOLS_ENABLED
@@ -1498,6 +1500,11 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 	source.verts = np_verts.ptr();
 	source.num_indices = np_inds.size();
 	source.indices = np_inds.ptr();
+	if (p_navmesh.loader_edge_flags.size()) {
+		// Note we aren't doing a conversion here to NavPhysics types,
+		// the data should be u8 compatible.
+		source.edge_flags = p_navmesh.loader_edge_flags.ptr();
+	}
 	source.num_polys = poly_num_inds.size();
 	source.poly_num_indices = poly_num_inds.ptr();
 

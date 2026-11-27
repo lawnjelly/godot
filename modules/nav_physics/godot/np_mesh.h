@@ -153,9 +153,15 @@ private:
 		LocalVector<Vector3> vertices;
 		LocalVector<i32> indices;
 		LocalVector<Poly> polys;
+
+		// NavPhysics::LoaderEdgeFlags defined in navphysics_defines.h.
+		// This may be unset, but if set, the number of edges = num_indices.
+		LocalVector<u8> loader_edge_flags;
+
 		void clear() {
 			vertices.clear();
 			indices.clear();
+			loader_edge_flags.clear();
 			polys.clear();
 		}
 	};

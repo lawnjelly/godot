@@ -271,47 +271,6 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 				break;
 			}
 		}
-#if 0
-		const u32 m = rem.size();
-		bool ear_found = false;
-
-		for (u32 i = 0; i < m; ++i) {
-			const u32 i_prev = rem[(i + m - 1) % m];
-			const u32 i_curr = rem[i];
-			const u32 i_next = rem[(i + 1) % m];
-
-			const ContourVert &a = verts[i_prev];
-			const ContourVert &b = verts[i_curr];
-			const ContourVert &c = verts[i_next];
-
-			if (_cross_2d_xz(a, b, c) * sign <= 1e-6) {
-				continue;
-			}
-
-			bool contains_point = false;
-			for (u32 j = 0; j < m; ++j) {
-				const u32 idx = rem[j];
-				if (idx == i_prev || idx == i_curr || idx == i_next)
-					continue;
-				if (_point_in_tri_xz(verts[idx], a, b, c, sign)) {
-					contains_point = true;
-					break;
-				}
-			}
-
-			if (!contains_point) {
-				out_tris.push_back({ { i_prev, i_curr, i_next } });
-				rem.remove(i);
-				ear_found = true;
-				break;
-			}
-		}
-
-		if (!ear_found) {
-			out_tris.push_back({ { rem[0], rem[1], rem[2] } });
-			rem.remove(1);
-		}
-#endif
 	}
 
 	if (rem.size() == 3) {
@@ -504,7 +463,7 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 			if (poly.size() < 3)
 				continue;
 
-			const u32 first_index = out_mesh.indices.size();
+			const u32 first_index = out_mesh.poly_verts.size();
 			const u32 cvert_count = cverts.size();
 
 			// Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
@@ -523,54 +482,27 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 				};
 				const u32 v_idx = _get_or_add_welded_vertex(out_mesh, weld_map, world_pt);
 
-				if (out_mesh.indices.size() == first_index || out_mesh.indices[out_mesh.indices.size() - 1] != v_idx) {
-					out_mesh.indices.push_back(v_idx);
-					out_mesh.edge_flags.push_back(eflag);
+				if (out_mesh.poly_verts.size() == first_index || out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].vert != v_idx) {
+					out_mesh.poly_verts.push_back({ v_idx, eflag });
 				} else {
 					// Previous vertex welded to v_idx (zero-length edge collapsed); keep outgoing edge's flag
-					out_mesh.edge_flags[out_mesh.edge_flags.size() - 1] = eflag;
+					out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].edge_flags = eflag;
 				}
 			}
 
 			// Collapse wrap-around duplicate if last vertex welded to first
-			u32 num_indices = out_mesh.indices.size() - first_index;
-			if (num_indices > 1 && out_mesh.indices[out_mesh.indices.size() - 1] == out_mesh.indices[first_index]) {
-				out_mesh.indices.remove(out_mesh.indices.size() - 1);
-				out_mesh.edge_flags.remove(out_mesh.edge_flags.size() - 1);
+			u32 num_indices = out_mesh.poly_verts.size() - first_index;
+			if (num_indices > 1 && out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].vert == out_mesh.poly_verts[first_index].vert) {
+				out_mesh.poly_verts.remove(out_mesh.poly_verts.size() - 1);
 				num_indices--;
 			}
-
-#if 0
-			// Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
-			for (u32 k = poly.size(); k > 0; --k) {
-				const ContourVert &cv = cverts[poly[k - 1]];
-				FPoint3 world_pt{
-					tile_core_origin_x + cv.x * cell_size,
-					cv.y,
-					tile_core_origin_z + cv.z * cell_size
-				};
-				const u32 v_idx = _get_or_add_welded_vertex(out_mesh, weld_map, world_pt);
-
-				// Skip consecutive duplicate vertex indices
-				if (out_mesh.indices.size() == first_index || out_mesh.indices[out_mesh.indices.size() - 1] != v_idx) {
-					out_mesh.indices.push_back(v_idx);
-				}
-			}
-
-			// Collapse wrap-around duplicate if last vertex welded to first
-			u32 num_indices = out_mesh.indices.size() - first_index;
-			if (num_indices > 1 && out_mesh.indices[out_mesh.indices.size() - 1] == out_mesh.indices[first_index]) {
-				out_mesh.indices.remove(out_mesh.indices.size() - 1);
-				num_indices--;
-			}
-#endif
 
 			// Reject degenerate zero-area polygons (e.g. collinear 3-vertex slivers)
 			freal area2 = 0;
 			if (num_indices >= 3) {
 				for (u32 k = 0; k < num_indices; ++k) {
-					const FPoint3 &a = out_mesh.vertices[out_mesh.indices[first_index + k]];
-					const FPoint3 &b = out_mesh.vertices[out_mesh.indices[first_index + ((k + 1) % num_indices)]];
+					const FPoint3 &a = out_mesh.vertices[out_mesh.poly_verts[first_index + k].vert];
+					const FPoint3 &b = out_mesh.vertices[out_mesh.poly_verts[first_index + ((k + 1) % num_indices)].vert];
 					area2 += (a.x * b.z - b.x * a.z);
 				}
 			}
@@ -581,8 +513,7 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 				nav_poly.num_indices = num_indices;
 				out_mesh.polys.push_back(nav_poly);
 			} else {
-				out_mesh.indices.resize(first_index);
-				out_mesh.edge_flags.resize(first_index);
+				out_mesh.poly_verts.resize(first_index);
 			}
 		}
 	}
@@ -600,7 +531,7 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 	}
 
 	// 1. Always keep mandatory anchor vertices:
-	//    - Where neighbor_reg changes (portal start/end between regions)
+	//    - Where neighbor_reg or edge_flags changes (portal / wall-to-ledge start/end)
 	//    - Vertices sitting on the 128x128 tile boundary (ensures seamless tile stitching)
 	u32 anchor_count = 0;
 	for (u32 i = 0; i < n; ++i) {
@@ -683,8 +614,7 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 		} while (curr != first_anchor);
 	}
 
-	// 2b. Subdivide overly long outer wall edges to prevent long triangle fans to curves
-	// 2b. Optional: subdivide overly long outer wall edges
+	// 2b. Optional: subdivide overly long outer wall edges to prevent long triangle fans to curves
 	if (parameters.contour_max_edge_length > static_cast<freal>(0)) {
 		const freal max_edge_len_voxels = parameters.contour_max_edge_length / parameters.voxel_cell_size;
 		const freal max_edge_len_sq = max_edge_len_voxels * max_edge_len_voxels;
@@ -871,12 +801,6 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 	constexpr int CORNER_DX[4] = { 0, 1, 1, 0 };
 	constexpr int CORNER_DZ[4] = { 1, 1, 0, 0 };
 
-	Vector<bool> span_visited;
-	span_visited.resize(open_spans.size());
-	for (u32 i = 0; i < span_visited.size(); ++i) {
-		span_visited[i] = false;
-	}
-
 	// Track which region_ids already have a traced contour
 	// (Max region_id is bounded by span count; use a simple bool array)
 	Vector<bool> region_done;
@@ -999,7 +923,6 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 	dist_grid.resize(count);
 	for (u32 i = 0; i < count; ++i) {
 		dist_grid[i] = FLT_MAX;
-		open_spans[i].eroded = false;
 	}
 
 	Vector<ErodeNode> queue;
@@ -1038,11 +961,8 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 					}
 
 					const Line &nl = voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
-					//const freal body_min = s.y + WALL_EPS;
-					//const freal body_max = s.y + agent_height;
-
-					const freal body_min = is_ceiling ? (-s.y - agent_height) : (s.y + WALL_EPS);
-					const freal body_max = is_ceiling ? (-s.y - WALL_EPS) : (s.y + agent_height);
+					const freal body_min = s.y + WALL_EPS;
+					const freal body_max = s.y + agent_height;
 
 					for (u32 k = 0; k < nl.spans.size(); ++k) {
 						const LSpan &ns = nl.spans[k];
@@ -1118,10 +1038,6 @@ void Baker::_build_regions_monotone() {
 	constexpr u32 CORE_MAX = 160; // Exclusive upper bound (covers indices 32..159)
 
 	u16 next_region_id = 1;
-
-	// Temporary sweep buffers for a single row of spans
-	// Vector<u16> prev_row_regions;
-	// Vector<u16> curr_row_regions;
 
 	for (u32 z = CORE_MIN; z < CORE_MAX; ++z) {
 		// Assign region IDs row by row
@@ -1326,33 +1242,6 @@ void Baker::_build_open_spans(freal agent_height, bool is_ceiling) {
 					cell.count++;
 				}
 			}
-
-#if 0			
-				const LSpan &floor_span = l.spans[i];
-
-				// Skip steep walls / unwalkable surfaces
-				if (!floor_span.walkable_top) {
-					continue;
-				}
-
-				const freal floor_y = floor_span.y_max;
-				const freal ceiling_y = (i + 1 < solid_count) ? l.spans[i + 1].y_min : FLT_MAX;
-				const freal clearance = ceiling_y - floor_y;
-
-				// Filter out low ceilings / crawlspaces too short for the agent
-				if (clearance < agent_height) {
-					continue;
-				}
-
-				OpenSpan os;
-				os.y = floor_y;
-				os.height = clearance;
-				os.con[0] = os.con[1] = os.con[2] = os.con[3] = UINT32_MAX;
-
-				open_spans.push_back(os);
-				cell.count++;
-			}
-#endif
 		}
 	}
 }
@@ -1487,14 +1376,7 @@ void Baker::_bake_voxel(u32 x, u32 y, const TriVoxelCache &tri) {
 		y_max = MAX(y_max, buf_b[i].y);
 	}
 
-	// 4. Quantize to vertical voxel spans
-	//	u32 span_min = static_cast<u32>(MAX(0.0f, Math::floor_real(y_min)));
-	//	u32 span_max = static_cast<u32>(MAX(0.0f, Math::ceil_real(y_max)));
-	//	if (span_max == span_min) {
-	//		span_max = span_min + 1;
-	//	}
-
-	// _insert_span(x, y, span_min, span_max);
+	// 4. Insert solid vertical span
 	_insert_span(x, y, y_min, y_max, tri.is_walkable_top, tri.is_walkable_bottom);
 }
 
@@ -1546,7 +1428,7 @@ void Baker::_consolidate_spans(u32 p_line_id) {
 	// 3. Shrink array to final merged count (no reallocation for trivially copyable LSpan)
 	l.spans.resize(write_idx + 1);
 
-	//  Special case, never create a ceiling on the bottom span.
+	// Special case, never create a ceiling on the bottom span.
 	// Ceiling is only useful above a floor, so we can save on polys here.
 	l.spans[0].walkable_bottom = false;
 }
@@ -1569,7 +1451,7 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 	c.p[2] = p[2];
 
 	// 1. Compute 3D triangle normal to check walkable slope
-	// Note that x and y are in voxel space so have to be scaled back
+	// Note that x and z are in voxel space so have to be scaled back
 	// to world space to get a valid normal.
 	const freal cell_size = parameters.voxel_cell_size;
 	const freal e1x = (p[1].x - p[0].x) * cell_size;
@@ -1585,7 +1467,7 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 
 	const freal len = Math::sqrt_real(norm_x * norm_x + norm_y * norm_y + norm_z * norm_z);
 	const freal cos_max_slope_floor = Math::cos_real(parameters.walkable_slope * static_cast<freal>(Math::NP_PI / 180.0));
-	const freal cos_max_slope_ceiling = Math::cos_real(parameters_ceiling.walkable_slope * static_cast<freal>(Math::NP_PI / 180.0));
+	const freal cos_max_slope_ceil = Math::cos_real(parameters_ceiling.walkable_slope * static_cast<freal>(Math::NP_PI / 180.0));
 
 	// Godot 3.x standard CW front faces have negative norm_y when facing +Y.
 	// (Use +norm_y instead of -norm_y if feeding CCW triangles.)
@@ -1594,9 +1476,8 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const FPoint3 p[3]) const {
 
 	// If your level geometry has clean outward-facing normals,
 	// check the signed up-component so undersides of ceilings aren't marked walkable.
-	// Using abs(norm_y) works if you also filter headroom in _build_open_spans:
 	c.is_walkable_top = (signed_up >= cos_max_slope_floor);
-	c.is_walkable_bottom = (-signed_up >= cos_max_slope_ceiling);
+	c.is_walkable_bottom = (-signed_up >= cos_max_slope_ceil);
 
 	for (i32 i = 0; i < 3; ++i) {
 		i32 next = (i + 1) % 3;
@@ -1656,7 +1537,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	NP_ERR_FAIL_COND((p_indices.size() % 3) != 0);
 	u32 num_tris = p_indices.size() / 3;
 
-	// Find find the overall AABB.
+	// Find the overall AABB.
 	AABB overall_aabb;
 	overall_aabb.position = p_verts[0];
 
@@ -1664,7 +1545,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		overall_aabb.expand_to(p_verts[p_indices[n]]);
 	}
 
-	// The tile width, margin are derived from the voxel size,
+	// The tile width and margin are derived from the voxel size,
 	// which is the only thing the user has to set.
 	data.tile_width = parameters.voxel_cell_size * 128;
 	data.tile_width_expanded = data.tile_width * 1.5;
@@ -1726,7 +1607,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		IPoint2 tri_start = IPoint2::truncate(tri_bb.position.xz() / FPoint2(tile_width, tile_width));
 		IPoint2 tri_end = IPoint2::truncate(tri_bb.end().xz() / FPoint2(tile_width, tile_width));
 
-		//tri_start -= IPoint2::one();
 		tri_end += IPoint2::one();
 
 		tri_start.clamp(IPoint2::constant_zero(), data.tile_dims - IPoint2::one());
@@ -1737,7 +1617,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				data.get_tile(IPoint2(x, y)).tris.push_back(n);
 			}
 		}
-
 	} // for n
 
 	// Shared weld map across ALL tiles so adjacent tiles share exact vertex indices along seams
@@ -1753,7 +1632,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			voxels.clear();
 
-			//log(String("Baker: baking tile ") + IPoint2(x, y) + ", contains " + tile.tris.size() + " tris.");
 			_bake_tile(tile, p_indices, p_verts);
 
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
@@ -1779,9 +1657,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 					_simplify_contour(contours[i], curr_parameters.contour_max_error_voxels, curr_parameters.max_y_deviation);
 				}
 
-				// 4. Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
+				// Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
 				// Note: tile.rect.pos.x and tile.rect.pos.y must be the world X and Z origin of the inner 128x128 core
-
 				_build_tile_polygons(
 						is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh,
 						is_ceiling ? weld_map_ceiling : weld_map_floor,
@@ -1842,9 +1719,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		u32 lo = poly.first_index;
 		u32 hi = poly.first_index + poly.num_indices - 1;
 		while (lo < hi) {
-			u32 tmp = r_out_ceiling_mesh.indices[lo];
-			r_out_ceiling_mesh.indices[lo] = r_out_ceiling_mesh.indices[hi];
-			r_out_ceiling_mesh.indices[hi] = tmp;
+			NavPolyVert tmp = r_out_ceiling_mesh.poly_verts[lo];
+			r_out_ceiling_mesh.poly_verts[lo] = r_out_ceiling_mesh.poly_verts[hi];
+			r_out_ceiling_mesh.poly_verts[hi] = tmp;
 			++lo;
 			--hi;
 		}

@@ -27,9 +27,16 @@ class PostProcess {
 	u64 _make_edge_key(u32 p_a, u32 p_b) const;
 	freal _cross_xz(const FPoint3 &p_a, const FPoint3 &p_b, const FPoint3 &p_c) const;
 	bool _segments_intersect_xz(const FPoint3 &p_a, const FPoint3 &p_b, const FPoint3 &p_c, const FPoint3 &p_d) const;
-	bool _in_cone_xz(const Vector<u32> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const;
-	freal _subpoly_area2_xz(const Vector<u32> &p_poly, const Vector<FPoint3> &p_verts, u32 p_start_idx, u32 p_end_idx) const;
-	bool _is_diagonal_valid_xz(const Vector<u32> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const;
+	bool _in_cone_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const;
+	freal _subpoly_area2_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, u32 p_start_idx, u32 p_end_idx) const;
+	bool _is_diagonal_valid_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const;
+
+	void _unpack_polys(const Baker::NavMeshData &p_mesh, Vector<Vector<Baker::NavPolyVert>> &r_polys) const;
+	void _pack_polys(const Vector<Vector<Baker::NavPolyVert>> &p_polys, Baker::NavMeshData &r_mesh) const;
+	void _split_poly_diagonal(const Vector<Baker::NavPolyVert> &p_poly, u32 p_lo, u32 p_hi,
+			Vector<Baker::NavPolyVert> &r_sub1, Vector<Baker::NavPolyVert> &r_sub2) const;
+	void _emit_poly(const Vector<Baker::NavPolyVert> &p_poly,
+			Vector<Baker::NavPolyVert> &r_out_verts, Vector<Baker::NavPoly> &r_out_polys) const;
 
 public:
 	void mark_jump_up_edges(Baker::NavMeshData &r_mesh,
@@ -58,12 +65,6 @@ public:
 
 	void process(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly = 6, freal p_xz_eps = 1e-3, freal p_y_eps = 0.05, freal p_min_sin_angle = 1e-3, freal p_max_y_deviation = 0.20,
 			freal p_min_normal_len_sq = 1e-4) const {
-		// Just for safety, this should not get hit.
-		if (r_mesh.edge_flags.size() != r_mesh.indices.size()) {
-			r_mesh.edge_flags.resize(r_mesh.indices.size());
-			r_mesh.edge_flags.fill(0);
-		}
-
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_bake_tiles", false);
 #endif

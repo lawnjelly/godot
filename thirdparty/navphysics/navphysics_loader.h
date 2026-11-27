@@ -48,9 +48,11 @@ class Loader {
 	static bool _is_editor;
 
 public:
+	
 	struct SourceMeshData {
 		const FPoint3 *verts = nullptr;
 		const u32 *indices = nullptr;
+		const u8 *edge_flags = nullptr;
 		const u32 *poly_num_indices = nullptr;
 
 		u32 num_verts = 0;

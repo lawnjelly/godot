@@ -478,6 +478,11 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 		}
 
 		for (u32 v = 0; v < num_inds; v++) {
+			bool internal_jump_edge = false;
+			if (p_mesh.edge_flags && (p_mesh.edge_flags[index_count] & (NavPhysics::EDGE_JUMP_DOWN | NavPhysics::EDGE_JUMP_UP))) {
+				internal_jump_edge = true;
+			}
+
 			u32 ind = p_mesh.indices[index_count++];
 
 			NP_DEV_ASSERT(ind < p_mesh.num_verts);
@@ -486,6 +491,11 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 			u32 new_ind = find_or_create_vert(r_dest.floor.fverts3, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.floor.inds.push_back(new_ind);
+
+			// Push any internal jump links.
+			if (internal_jump_edge) {
+				r_dest.data.internal_wall_ids.push_back(r_dest.floor.inds.size() - 1);
+			}
 		}
 
 		valid_floor_poly_num_indices[valid_floor_poly_count] = num_inds;
@@ -1222,9 +1232,8 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 }
 
 bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const Mesh::MeshParams &p_params) {
-	
 	r_mesh.data.is_valid = false;
-	
+
 	// FOURCC?
 
 	// Version
@@ -1426,9 +1435,10 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	md.external_connecting_wall_ids = external_connecting_wall_ids.ptr();
 	md.internal_connecting_wall_ids = internal_connecting_wall_ids.ptr();
-	
-	r_mesh.data.is_valid = load_working_data(md, r_mesh);;
-	
+
+	r_mesh.data.is_valid = load_working_data(md, r_mesh);
+	;
+
 	return r_mesh.data.is_valid;
 }
 
@@ -1633,14 +1643,24 @@ bool Loader::bake_mesh(const SourceMeshData &p_source_mesh, const SourceMeshData
 	if (!p_source_mesh.indices)
 		return false;
 
-	Simplifier simp;
-	SourceMeshData smd = simp.simplify(p_source_mesh);
+	// Only simplify if not coming from the new baker.
+	// If we do simplify from the new baker, we would need to keep the edge
+	// flags in sync, which is not yet implemented.
+	// And simplification is likely not necessary from new baker.
+	if (!p_source_mesh.edge_flags) {
+		Simplifier simp;
+		SourceMeshData smd = simp.simplify(p_source_mesh);
 
-	Simplifier simp2;
-	SourceMeshData smd_ceiling = simp2.simplify(p_source_ceiling_mesh);
+		Simplifier simp2;
+		SourceMeshData smd_ceiling = simp2.simplify(p_source_ceiling_mesh);
 
-	if (!bake_load_polys(smd, smd_ceiling, r_mesh)) {
-		goto failed;
+		if (!bake_load_polys(smd, smd_ceiling, r_mesh)) {
+			goto failed;
+		}
+	} else {
+		if (!bake_load_polys(p_source_mesh, p_source_ceiling_mesh, r_mesh)) {
+			goto failed;
+		}
 	}
 
 	bake_fixed_point_verts(r_mesh);
@@ -1657,7 +1677,7 @@ bool Loader::bake_mesh(const SourceMeshData &p_source_mesh, const SourceMeshData
 	// but it stores the unextended size of
 	// the arrays, which is necessary for saving correctly.
 	extend_mesh(r_mesh);
-	
+
 	r_mesh.data.is_valid = true;
 	return true;
 

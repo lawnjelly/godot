@@ -34,15 +34,18 @@ public:
 		u32 num_indices = 0;
 	};
 
+	struct NavPolyVert {
+		u32 vert = 0; // Index into NavMeshData::vertices
+		u8 edge_flags = 0; // EdgeFlags for outgoing edge (this -> next)
+	};
+
 	struct NavMeshData {
 		Vector<FPoint3> vertices;
-		Vector<u32> indices;
-		Vector<u8> edge_flags; // Parallel to indices.
+		Vector<NavPolyVert> poly_verts;
 		Vector<NavPoly> polys;
 		void clear() {
 			vertices.clear();
-			indices.clear();
-			edge_flags.clear();
+			poly_verts.clear();
 			polys.clear();
 		}
 	};
@@ -196,7 +199,6 @@ private:
 	struct Data {
 		freal tile_width = 5.0;
 		freal tile_width_expanded = 7.5;
-		//freal voxel_cell_size = 0;
 
 		Vector<Tile> tiles;
 		IPoint2 tile_dims;
