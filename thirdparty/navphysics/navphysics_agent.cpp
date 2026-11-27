@@ -12,7 +12,7 @@
 namespace NavPhysics {
 
 u32 AgentStatus::jump_wall_id = UINT32_MAX;
-IPoint2 AgentStatus::jump_target_wall_pos = IPoint2();
+IPoint3 AgentStatus::jump_target_wall_pos = IPoint3();
 IPoint3 AgentStatus::jump_target_cross_pos = IPoint3();
 IPoint3 AgentStatus::jump_target_vel = IPoint3();
 //freal AgentStatus::jump_target_jump_vel = 0;

@@ -1029,8 +1029,8 @@ void MeshInstance::llog(String p_sz) const {
 bool MeshInstance::_iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r_move_info, freal &r_distance) {
 	Agent &ag = r_agent;
 	const Mesh &mesh = get_mesh();
-
-	const IPoint2 &dest = ag.jump_link_target_pos;
+	
+	IPoint2 dest = ag.jump_link_target_pos.xz();
 	u32 &wall_id = ag.jump_link_wall_id;
 
 	IPoint2 offset = dest - ag.get_pos().xz();

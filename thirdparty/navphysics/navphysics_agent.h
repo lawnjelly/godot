@@ -18,7 +18,7 @@ struct AgentStatus {
 	// When in a jump link state between valid polys
 	static u32 jump_wall_id;
 
-	static IPoint2 jump_target_wall_pos;
+	static IPoint3 jump_target_wall_pos;
 	
 	static IPoint3 jump_target_cross_pos;
 	static IPoint3 jump_target_vel;
@@ -50,7 +50,7 @@ struct AgentStatus {
 #ifdef NP_DEV_ENABLED
 		// Just bug detection
 		//jump_target_local_height = FLT_MAX;
-		jump_target_wall_pos = IPoint2(INT32_MAX, INT32_MAX);
+		jump_target_wall_pos = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
 		jump_target_cross_pos = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
 		jump_target_vel = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
 #endif
@@ -181,7 +181,7 @@ public:
 
 	// When in a jump link state between valid polys
 	u32 jump_link_wall_id = UINT32_MAX;
-	IPoint2 jump_link_target_pos;
+	IPoint3 jump_link_target_pos;
 
 	bool is_in_jump_link() const { return jump_link_wall_id != UINT32_MAX; }
 

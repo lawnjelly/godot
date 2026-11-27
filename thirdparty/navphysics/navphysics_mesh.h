@@ -492,13 +492,7 @@ private:
 
 	JumpWithinMeshResult jump_within_mesh(Agent &r_agent, u32 p_source_wall_id, const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 
-	enum class CanJumpToWallResult {
-		FAILED,
-		NEEDS_JUMP,
-		SUCCESS,
-	};
-
-	CanJumpToWallResult _can_jump_to_wall(u32 p_dest_wall_id, const IPoint2 &p_from, IPoint2 &p_to, i32 p_agent_height, i32 p_agent_jump_height, bool p_on_floor) const;
+	bool _can_jump_to_wall(u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const;
 	bool move_to_new_mesh(const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 	bool bounce_on_wall(u32 p_wall_id, IPoint2 &r_vel, float &r_momentum) const;
 

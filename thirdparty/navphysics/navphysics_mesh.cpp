@@ -220,7 +220,7 @@ u32 Mesh::find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataL
 					if (ahead) {
 						//log(String("Mesh::find_best_jump_poly_within JUMP to connecting wall ") + wid);
 						AgentStatus::jump_wall_id = wid;
-						AgentStatus::jump_target_wall_pos = pt_hit;
+						AgentStatus::jump_target_wall_pos = IPoint3::from(pt_hit);
 					} else {
 						//log(String("Mesh::find_best_jump_poly_within CROSS to connecting wall ") + wid);
 						AgentStatus::jump_wall_id = UINT32_MAX;
@@ -1161,7 +1161,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	// Agent height determines whether step up and step down to destinations is possible.
 	i32 agent_height = r_info.agent->get_height();
-	i32 agent_jump_height = agent_height - r_info.agent->floor_height;
+	//i32 agent_jump_height = agent_height - r_info.agent->floor_height;
 
 	// Momentum should decide the max allowable jump vector.
 	freal scaled_momentum = _calculate_jump_range_from_momentum(r_info.momentum, true);
@@ -1209,25 +1209,24 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	// Go through each jump link and find the best (if there is one).
 	u32 best_jump_wall = UINT32_MAX;
-	IPoint2 best_local_jump_dest;
+	IPoint3 best_local_jump_dest;
 	u64 best_jump_distance = UINT64_MAX;
-	bool best_jump_needs_jump = false;
+	
+	IPoint3 from3 = IPoint3(p_from.x, agent_height, p_from.y);
 
 	for (u32 n = 0; n < info.num_jump_walls; n++) {
 		u32 dest_wall_id = jump_data.jump_wall_ids[info.first_jump_wall + n];
-
-		IPoint2 local_jump_dest = jump_dest;
+		
+		IPoint3 local_jump_dest = IPoint3::from(jump_dest);
 
 		// When we cross the jump wall we will be defined by a hug wall and a fraction.
-		CanJumpToWallResult res = _can_jump_to_wall(dest_wall_id, p_from, local_jump_dest, agent_height, agent_jump_height, r_info.on_floor);
-		if (res != CanJumpToWallResult::FAILED) {
-			u64 jump_distance = (local_jump_dest - p_from).length_squared();
+		if (_can_jump_to_wall(dest_wall_id, from3, local_jump_dest)) {
+			u64 jump_distance = (local_jump_dest - from3).length_squared();
 
 			if (jump_distance < best_jump_distance) {
 				best_jump_distance = jump_distance;
 				best_jump_wall = dest_wall_id;
 				best_local_jump_dest = local_jump_dest;
-				best_jump_needs_jump = res == CanJumpToWallResult::NEEDS_JUMP;
 			}
 		}
 	}
@@ -1235,7 +1234,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	if (best_jump_wall != UINT32_MAX) {
 		// Only allow crossing if either the closest jump is not higher,
 		// OR we are already off the floor.
-		if (!best_jump_needs_jump || (!r_info.on_floor && r_agent.get_jump_velocity() > 0)) {
+		if ((best_local_jump_dest.y <= agent_height) || (!r_info.on_floor && r_agent.get_jump_velocity() > 0)) {
 			AgentStatus::jump_target_wall_pos = best_local_jump_dest;
 			AgentStatus::jump_wall_id = best_jump_wall;
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
@@ -1278,21 +1277,23 @@ i32 Mesh::_estimate_height_after_ledge_jump(const Agent &p_agent, i32 p_agent_he
 }
 
 // If we can jump to a wall, we calculate the wall fraction as a destination.
-Mesh::CanJumpToWallResult Mesh::_can_jump_to_wall(u32 p_dest_wall_id, const IPoint2 &p_from, IPoint2 &p_to, i32 p_agent_height, i32 p_agent_jump_height, bool p_on_floor) const {
+bool Mesh::_can_jump_to_wall(u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const {
 	//IPoint2 to = p_to;
 	IPoint2 pt_hit;
-	if (wall_segments_find_intersect(p_dest_wall_id, p_from, p_to, pt_hit)) {
-		p_to = pt_hit;
+	if (wall_segments_find_intersect(p_dest_wall_id, p_from.xz(), p_to.xz(), pt_hit)) {
+		p_to.x = pt_hit.x;
+		p_to.z = pt_hit.y;
 
 		// Check whether we pass the height requirement.
 		const Wall &dest_wall = get_wall(p_dest_wall_id);
 		i32 poly_height = find_height_on_poly_plane(dest_wall.poly_id, pt_hit);
+		p_to.y = poly_height;
 
-		i32 height_change = poly_height - p_agent_height;
+		i32 height_change = poly_height - p_from.y;
 
 		if (height_change > 0) {
 			// Needs to be jumping unless it is a drop.
-			return CanJumpToWallResult::NEEDS_JUMP;
+			//return CanJumpToWallResult::NEEDS_JUMP;
 #if 0
 			if (p_on_floor) {
 				//log("\tjump wall needs jump");
@@ -1336,11 +1337,11 @@ Mesh::CanJumpToWallResult Mesh::_can_jump_to_wall(u32 p_dest_wall_id, const IPoi
 		//			r_wall_fraction = 0;
 		//		}
 
-		return CanJumpToWallResult::SUCCESS;
+		return true;
 	}
 	//log("\tjump wall no hit");
 
-	return CanJumpToWallResult::FAILED;
+	return false;
 }
 
 bool Mesh::move_to_new_mesh(const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const {
