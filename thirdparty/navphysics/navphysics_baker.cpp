@@ -1642,13 +1642,13 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				bool is_ceiling = ceiling_run != 0;
-				_build_open_spans(parameters.agent_height, is_ceiling);
+				const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
 
-				freal max_climb = is_ceiling ? parameters_ceiling.max_climb : parameters.max_climb;
-				_link_open_spans(parameters.agent_height, max_climb);
+				_build_open_spans(curr_parameters.agent_height, is_ceiling);
+				_link_open_spans(curr_parameters.agent_height, curr_parameters.max_climb);
 
 				// Measured in voxels.
-				_erode_walkable_area(parameters.agent_radius / parameters.voxel_cell_size, is_ceiling);
+				_erode_walkable_area(curr_parameters.agent_radius / curr_parameters.voxel_cell_size, is_ceiling);
 				_build_regions_monotone();
 
 				// Merge regions smaller than 16 voxels.
@@ -1660,7 +1660,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				_trace_region_contours(contours);
 				for (u32 i = 0; i < contours.size(); ++i) {
 					// Default 1.3 voxels irons out diagonal stair-stepping cleanly.
-					_simplify_contour(contours[i], parameters.contour_max_error_voxels, parameters.max_y_deviation);
+					_simplify_contour(contours[i], curr_parameters.contour_max_error_voxels, curr_parameters.max_y_deviation);
 				}
 
 				// 4. Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
@@ -1672,8 +1672,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						tile.rect.position.x,
 						tile.rect.position.y,
 						cell_size,
-						parameters.max_verts_per_poly,
-						parameters.max_y_deviation);
+						curr_parameters.max_verts_per_poly,
+						curr_parameters.max_y_deviation);
 			} // for ceiling_run
 		}
 	}
