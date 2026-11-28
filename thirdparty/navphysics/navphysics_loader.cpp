@@ -999,7 +999,7 @@ void Loader::find_walls(Mesh &r_dest) {
 	// Find external and internal walls
 	r_dest.data.external_wall_ids_final.clear();
 	_finalize_wall_pairs(r_dest, r_dest.data.external_wall_pairs, Mesh::LINK_FLAG_EXTERNAL);
-	_finalize_wall_pairs(r_dest, r_dest.data.internal_wall_pairs, Mesh::LINK_FLAG_INTERNAL);
+	_finalize_wall_pairs(r_dest, r_dest.data.internal_wall_pairs, Mesh::LINK_FLAG_INTERNAL_JUMP_UP);
 
 	//	if (r_dest.data.external_wall_pairs.size()) {
 	//		for (uint32_t w = 0; w < r_dest.get_num_links(); w++) {

@@ -118,7 +118,8 @@ public:
 	enum LinkFlags : u32 {
 		LINK_FLAG_HARD = (u32)(1 << 31), // Hard wall, no jump links or external.
 		LINK_FLAG_EXTERNAL = 1 << 30, // External link (to other meshes)
-		LINK_FLAG_INTERNAL = 1 << 29, // Jump links within the mesh.
+		LINK_FLAG_INTERNAL_JUMP_UP = 1 << 29, // Jump links within the mesh.
+		LINK_FLAG_INTERNAL_JUMP_DOWN = 1 << 28,
 	};
 
 	bool is_valid() const { return data.is_valid; }
@@ -254,8 +255,11 @@ protected:
 
 	bool is_link_hard(u32 p_idx) const { return get_link(p_idx) & LINK_FLAG_HARD; }
 	bool is_link_external(u32 p_idx) const { return get_link(p_idx) & LINK_FLAG_EXTERNAL; }
-	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & LINK_FLAG_INTERNAL; }
-	bool is_link_regular(u32 p_idx) const { return (get_link(p_idx) & (LINK_FLAG_INTERNAL | LINK_FLAG_EXTERNAL | LINK_FLAG_HARD)) == 0; }
+	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & (LINK_FLAG_INTERNAL_JUMP_UP | LINK_FLAG_INTERNAL_JUMP_DOWN); }
+	bool is_link_internal_jump_up(u32 p_idx) const { return get_link(p_idx) & (LINK_FLAG_INTERNAL_JUMP_UP); }
+	bool is_link_internal_jump_down(u32 p_idx) const { return get_link(p_idx) & (LINK_FLAG_INTERNAL_JUMP_DOWN); }
+
+	bool is_link_regular(u32 p_idx) const { return (get_link(p_idx) & (LINK_FLAG_INTERNAL_JUMP_UP | LINK_FLAG_INTERNAL_JUMP_DOWN | LINK_FLAG_EXTERNAL | LINK_FLAG_HARD)) == 0; }
 
 	// Walls.
 	const Wall &get_wall(u32 p_idx) const { return _walls[p_idx]; }
