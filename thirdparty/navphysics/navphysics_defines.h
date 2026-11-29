@@ -57,6 +57,13 @@ enum class EdgeFlags : u8 {
 	EDGE_JUMP_UP = 1 << 1,
 };
 
+enum class LinkFlags : u32 {
+	LINK_FLAG_HARD = (u32)(1 << 31), // Hard wall, no jump links or external.
+	LINK_FLAG_EXTERNAL = 1 << 30, // External link (to other meshes)
+	LINK_FLAG_INTERNAL_JUMP_UP = 1 << 29, // Jump links within the mesh.
+	LINK_FLAG_INTERNAL_JUMP_DOWN = 1 << 28,
+};
+
 enum AgentState : u32 {
 	AGENT_STATE_CLEAR,
 	AGENT_STATE_COLLIDING,

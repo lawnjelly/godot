@@ -67,7 +67,9 @@ void NavPhysicsPointSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 NavPhysicsMeshSpatialGizmoPlugin::NavPhysicsMeshSpatialGizmoPlugin() {
 	create_material("nav_physics_edge_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_edge", Color(0.5, 1, 0)));
 	create_material("nav_physics_external_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_external_connection", Color(1, 0, 0)));
-	create_material("nav_physics_internal_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(0, 0, 1)));
+	create_material("nav_physics_internal_jump_up_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(1, 0, 1)));
+	create_material("nav_physics_internal_jump_down_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(0, 0, 1)));
+	create_material("nav_physics_internal_jump_all_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(0, 1, 1)));
 
 	//create_material("navigation_edge_material_disabled", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/navigation_edge_disabled", Color(0.7, 0.7, 0.7)));
 	create_material("nav_physics_solid_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_solid", Color(0.5, 1, 1, 0.4)));
@@ -117,6 +119,8 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 
 	LocalVector<int> external_wall_connection_inds = mesh->get_external_wall_connection_indices();
 	LocalVector<int> internal_wall_connection_inds = mesh->get_internal_wall_connection_indices();
+
+	Span<u32> wall_links = mesh->_get_wall_links();
 
 	PoolVector<Vector3> tmeshfaces;
 	//tmeshfaces.resize(inds.size());
@@ -207,6 +211,11 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	////
 
 	Vector<Vector3> lines;
+	Vector<Vector3> external_wall_connection_lines;
+	Vector<Vector3> jump_up_lines;
+	Vector<Vector3> jump_down_lines;
+	Vector<Vector3> jump_all_lines;
+
 	for (int n = 0; n < polys.size(); n++) {
 		const NPMesh::Poly &p = polys[n];
 		for (int e = 0; e < p.num_indices; e++) {
@@ -227,101 +236,38 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 				continue;
 			}
 
-			// If the line is on the connections, don't render.
-			// This is slow, could be done better.
-			bool add = true;
+			if (!wall_links.is_empty()) {
+				u32 link = wall_links[i0];
 
-			for (u32 w = 0; w < external_wall_connection_inds.size(); w += 2) {
-				u32 w0 = external_wall_connection_inds[w];
-				u32 w1 = external_wall_connection_inds[w + 1];
-
-				if ((ind0 == w0) && (ind1 == w1)) {
-					add = false;
-					break;
+				if (link & (u32)NavPhysics::LinkFlags::LINK_FLAG_EXTERNAL) {
+					external_wall_connection_lines.push_back(verts[ind0] + off);
+					external_wall_connection_lines.push_back(verts[ind1] + off);
+				} else if (link & ((u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN | (u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP)) {
+					jump_all_lines.push_back(verts[ind0] + off);
+					jump_all_lines.push_back(verts[ind1] + off);
+				} else if (link & (u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP) {
+					jump_up_lines.push_back(verts[ind0] + off);
+					jump_up_lines.push_back(verts[ind1] + off);
+				} else if (link & (u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN) {
+					jump_down_lines.push_back(verts[ind0] + off);
+					jump_down_lines.push_back(verts[ind1] + off);
+				} else {
+					lines.push_back(verts[ind0] + off);
+					lines.push_back(verts[ind1] + off);
 				}
-				if ((ind0 == w1) && (ind1 == w0)) {
-					add = false;
-					break;
-				}
-			}
-
-			if (add) {
-				for (u32 w = 0; w < internal_wall_connection_inds.size(); w += 2) {
-					u32 w0 = internal_wall_connection_inds[w];
-					u32 w1 = internal_wall_connection_inds[w + 1];
-
-					if ((ind0 == w0) && (ind1 == w1)) {
-						add = false;
-						break;
-					}
-					if ((ind0 == w1) && (ind1 == w0)) {
-						add = false;
-						break;
-					}
-				}
-			}
-
-			if (add) {
+			} else {
+				// No links.
 				lines.push_back(verts[ind0] + off);
 				lines.push_back(verts[ind1] + off);
 			}
 		}
 	}
 
-	Vector<Vector3> external_wall_connection_lines;
-
-	// Internal lines have priority.
-	for (int n = 0; n < external_wall_connection_inds.size() / 2; n++) {
-		int ind_a = external_wall_connection_inds[n * 2];
-		int ind_b = external_wall_connection_inds[(n * 2) + 1];
-
-		if (ind_a > verts.size()) {
-			continue;
-		}
-		if (ind_b > verts.size()) {
-			continue;
-		}
-
-		// Is this line on the internal list too?
-		bool ignore = false;
-
-		for (int i = 0; i < internal_wall_connection_inds.size() / 2; i++) {
-			int ind_c = internal_wall_connection_inds[i * 2];
-			int ind_d = internal_wall_connection_inds[(i * 2) + 1];
-
-			if ((ind_a == ind_c) && (ind_b == ind_d)) {
-				ignore = true;
-				break;
-			}
-		}
-
-		if (!ignore) {
-			external_wall_connection_lines.push_back(verts[ind_a] + off);
-			external_wall_connection_lines.push_back(verts[ind_b] + off);
-		}
-	}
-	if ((external_wall_connection_lines.size() % 2) != 0) {
-		WARN_PRINT_ONCE("external_wall_connection_lines not a multiple of two.");
-		external_wall_connection_lines.clear();
-	}
-
-	Vector<Vector3> internal_wall_connection_lines;
-	for (int n = 0; n < internal_wall_connection_inds.size(); n++) {
-		int ind = internal_wall_connection_inds[n];
-
-		if (ind > verts.size()) {
-			continue;
-		}
-		internal_wall_connection_lines.push_back(verts[ind] + off);
-	}
-	if ((internal_wall_connection_lines.size() % 2) != 0) {
-		WARN_PRINT_ONCE("internal_wall_connection_lines not a multiple of two.");
-		internal_wall_connection_lines.clear();
-	}
-
 	Ref<Material> edge_material = get_material("nav_physics_edge_material", p_gizmo);
 	Ref<Material> external_connection_material = get_material("nav_physics_external_connection_material", p_gizmo);
-	Ref<Material> internal_connection_material = get_material("nav_physics_internal_connection_material", p_gizmo);
+	Ref<Material> jump_up_connection_material = get_material("nav_physics_internal_jump_up_connection_material", p_gizmo);
+	Ref<Material> jump_down_connection_material = get_material("nav_physics_internal_jump_down_connection_material", p_gizmo);
+	Ref<Material> jump_all_connection_material = get_material("nav_physics_internal_jump_all_connection_material", p_gizmo);
 #if 1
 	Ref<TriangleMesh> tmesh = memnew(TriangleMesh);
 
@@ -363,97 +309,13 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	if (external_wall_connection_lines.size()) {
 		p_gizmo->add_lines(external_wall_connection_lines, external_connection_material);
 	}
-	if (internal_wall_connection_lines.size()) {
-		p_gizmo->add_lines(internal_wall_connection_lines, internal_connection_material);
+	if (jump_up_lines.size()) {
+		p_gizmo->add_lines(jump_up_lines, jump_up_connection_material);
 	}
-
-#if 0
-	
-	NavigationMeshInstance *navmesh = Object::cast_to<NavigationMeshInstance>(p_gizmo->get_spatial_node());
-	
-	Ref<Material> edge_material = get_material("navigation_edge_material", p_gizmo);
-	Ref<Material> edge_material_disabled = get_material("navigation_edge_material_disabled", p_gizmo);
-	
-	p_gizmo->clear();
-	Ref<NavigationMesh> navmeshie = navmesh->get_navigation_mesh();
-	if (navmeshie.is_null()) {
-		return;
+	if (jump_down_lines.size()) {
+		p_gizmo->add_lines(jump_down_lines, jump_down_connection_material);
 	}
-	
-	PoolVector<Vector3> vertices = navmeshie->get_vertices();
-	PoolVector<Vector3>::Read vr = vertices.read();
-	List<Face3> faces;
-	for (int i = 0; i < navmeshie->get_polygon_count(); i++) {
-		Vector<int> p = navmeshie->get_polygon(i);
-		
-		for (int j = 2; j < p.size(); j++) {
-			Face3 f;
-			f.vertex[0] = vr[p[0]];
-			f.vertex[1] = vr[p[j - 1]];
-			f.vertex[2] = vr[p[j]];
-			
-			faces.push_back(f);
-		}
+	if (jump_all_lines.size()) {
+		p_gizmo->add_lines(jump_all_lines, jump_all_connection_material);
 	}
-	
-	if (faces.empty()) {
-		return;
-	}
-	
-	Map<_EdgeKey, bool> edge_map;
-	PoolVector<Vector3> tmeshfaces;
-	tmeshfaces.resize(faces.size() * 3);
-	
-	{
-		PoolVector<Vector3>::Write tw = tmeshfaces.write();
-		int tidx = 0;
-		
-		for (List<Face3>::Element *E = faces.front(); E; E = E->next()) {
-			const Face3 &f = E->get();
-			
-			for (int j = 0; j < 3; j++) {
-				tw[tidx++] = f.vertex[j];
-				_EdgeKey ek;
-				ek.from = f.vertex[j].snapped(Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON));
-				ek.to = f.vertex[(j + 1) % 3].snapped(Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON));
-				if (ek.from < ek.to) {
-					SWAP(ek.from, ek.to);
-				}
-				
-				Map<_EdgeKey, bool>::Element *F = edge_map.find(ek);
-				
-				if (F) {
-					F->get() = false;
-					
-				} else {
-					edge_map[ek] = true;
-				}
-			}
-		}
-	}
-	Vector<Vector3> lines;
-	
-	for (Map<_EdgeKey, bool>::Element *E = edge_map.front(); E; E = E->next()) {
-		if (E->get()) {
-			lines.push_back(E->key().from);
-			lines.push_back(E->key().to);
-		}
-	}
-	
-	Ref<TriangleMesh> tmesh = memnew(TriangleMesh);
-	tmesh->create(tmeshfaces);
-	
-	if (lines.size()) {
-		p_gizmo->add_lines(lines, navmesh->is_enabled() ? edge_material : edge_material_disabled);
-	}
-	p_gizmo->add_collision_triangles(tmesh);
-	Ref<ArrayMesh> m = memnew(ArrayMesh);
-	Array a;
-	a.resize(Mesh::ARRAY_MAX);
-	a[0] = tmeshfaces;
-	m->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, a);
-	m->surface_set_material(0, navmesh->is_enabled() ? solid_material : solid_material_disabled);
-	p_gizmo->add_mesh(m);
-	p_gizmo->add_collision_segments(lines);
-#endif
 }

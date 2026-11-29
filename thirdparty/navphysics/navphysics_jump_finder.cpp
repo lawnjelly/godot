@@ -88,11 +88,11 @@ void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_to) {
 	// First ensure that both polys are marked for internal connection.
 	if (r_mesh.is_link_hard(p_wall_id_from)) {
-		r_mesh._links[p_wall_id_from] |= Mesh::LINK_FLAG_INTERNAL_JUMP_UP;
+		r_mesh._links[p_wall_id_from] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
 
 	if (r_mesh.is_link_hard(p_wall_id_to)) {
-		r_mesh._links[p_wall_id_to] |= Mesh::LINK_FLAG_INTERNAL_JUMP_UP;
+		r_mesh._links[p_wall_id_to] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
 
 	//	const Wall &wall_from = r_mesh.get_wall(p_wall_from);

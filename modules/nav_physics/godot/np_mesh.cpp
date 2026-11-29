@@ -853,6 +853,19 @@ LocalVector<int32_t> NPMesh::get_external_wall_connection_indices() const {
 	return ret;
 }
 
+Span<u32> NPMesh::_get_wall_links() const {
+	NavPhysics::Loader loader;
+	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	ERR_FAIL_NULL_V(mesh, Span<u32>());
+	NavPhysics::Loader::WorkingMeshData md;
+	loader.extract_working_data(md, *mesh);
+
+	if (md.floor.links) {
+		return Span<u32>(md.floor.links, md.floor.num_indices);
+	}
+	return Span<u32>();
+}
+
 LocalVector<int32_t> NPMesh::get_internal_wall_connection_indices() const {
 	NavPhysics::Loader loader;
 	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);

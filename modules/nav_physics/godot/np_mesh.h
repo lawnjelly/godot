@@ -234,6 +234,9 @@ public:
 	LocalVector<int32_t> get_external_wall_connection_indices() const;
 	LocalVector<int32_t> get_internal_wall_connection_indices() const;
 
+	// Don't bind this, it's internal and the memory may be temporary.
+	Span<u32> _get_wall_links() const;
+
 	void set_data(const Vector<uint8_t> &p_data);
 	Vector<uint8_t> get_data() const;
 
