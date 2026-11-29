@@ -36,7 +36,7 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 		return;
 	}
 
-	TVector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.external_wall_ids : &r_mesh.data.internal_wall_ids;
+	TVector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.external_wall_ids : &r_mesh.data.internal_jump_up_wall_ids;
 
 	i64 found = wall_ids->find(wall_id);
 

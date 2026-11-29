@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 107
+#define NAVPHYSICS_FILE_VERSION 108
 
 namespace NavPhysics {
 
@@ -478,9 +478,18 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 		}
 
 		for (u32 v = 0; v < num_inds; v++) {
-			bool internal_jump_edge = false;
-			if (p_mesh.edge_flags && (p_mesh.edge_flags[index_count] & (NavPhysics::EDGE_JUMP_DOWN | NavPhysics::EDGE_JUMP_UP))) {
-				internal_jump_edge = true;
+			bool internal_jump_up_edge = false;
+			bool internal_jump_down_edge = false;
+
+			if (p_mesh.edge_flags) {
+				u32 edge_flags = p_mesh.edge_flags[index_count];
+
+				if (edge_flags & NavPhysics::EDGE_JUMP_UP) {
+					internal_jump_up_edge = true;
+				}
+				if (edge_flags & NavPhysics::EDGE_JUMP_DOWN) {
+					internal_jump_down_edge = true;
+				}
 			}
 
 			u32 ind = p_mesh.indices[index_count++];
@@ -493,8 +502,11 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 			r_dest.floor.inds.push_back(new_ind);
 
 			// Push any internal jump links.
-			if (internal_jump_edge) {
-				r_dest.data.internal_wall_ids.push_back(r_dest.floor.inds.size() - 1);
+			if (internal_jump_up_edge) {
+				r_dest.data.internal_jump_up_wall_ids.push_back(r_dest.floor.inds.size() - 1);
+			}
+			if (internal_jump_down_edge) {
+				r_dest.data.internal_jump_down_wall_ids.push_back(r_dest.floor.inds.size() - 1);
 			}
 		}
 
@@ -999,7 +1011,8 @@ void Loader::find_walls(Mesh &r_dest) {
 	// Find external and internal walls
 	r_dest.data.external_wall_ids_final.clear();
 	_finalize_wall_pairs(r_dest, r_dest.data.external_wall_pairs, Mesh::LINK_FLAG_EXTERNAL);
-	_finalize_wall_pairs(r_dest, r_dest.data.internal_wall_pairs, Mesh::LINK_FLAG_INTERNAL_JUMP_UP);
+	_finalize_wall_pairs(r_dest, r_dest.data.internal_jump_up_wall_pairs, Mesh::LINK_FLAG_INTERNAL_JUMP_UP);
+	_finalize_wall_pairs(r_dest, r_dest.data.internal_jump_down_wall_pairs, Mesh::LINK_FLAG_INTERNAL_JUMP_DOWN);
 
 	//	if (r_dest.data.external_wall_pairs.size()) {
 	//		for (uint32_t w = 0; w < r_dest.get_num_links(); w++) {
@@ -1203,25 +1216,46 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 	}
 
 	// Internal connections...
-	d.num_internal_connecting_walls = p_mesh.data.internal_wall_ids.size();
-	data.internal_connecting_wall_indices.resize(d.num_internal_connecting_walls * 2);
-	data.internal_connecting_wall_ids.resize(d.num_internal_connecting_walls);
+	{
+		u32 &num_walls = d.num_internal_jump_up_connecting_walls;
+		num_walls = p_mesh.data.internal_jump_up_wall_ids.size();
+		data.internal_jump_up_connecting_wall_indices.resize(num_walls * 2);
+		data.internal_jump_up_connecting_wall_ids.resize(num_walls);
 
-	for (u32 n = 0; n < d.num_internal_connecting_walls; n++) {
-		u32 wall_id = p_mesh.data.internal_wall_ids[n];
-		const Wall &wall = p_mesh.get_wall(wall_id);
-		data.internal_connecting_wall_indices[n * 2] = wall.vert_a;
-		data.internal_connecting_wall_indices[(n * 2) + 1] = wall.vert_b;
+		for (u32 n = 0; n < d.num_internal_jump_up_connecting_walls; n++) {
+			u32 wall_id = p_mesh.data.internal_jump_up_wall_ids[n];
+			const Wall &wall = p_mesh.get_wall(wall_id);
+			data.internal_jump_up_connecting_wall_indices[n * 2] = wall.vert_a;
+			data.internal_jump_up_connecting_wall_indices[(n * 2) + 1] = wall.vert_b;
 
-		data.internal_connecting_wall_ids[n] = wall_id;
+			data.internal_jump_up_connecting_wall_ids[n] = wall_id;
+		}
+	}
+
+	{
+		u32 &num_walls = d.num_internal_jump_down_connecting_walls;
+		num_walls = p_mesh.data.internal_jump_down_wall_ids.size();
+		data.internal_jump_down_connecting_wall_indices.resize(num_walls * 2);
+		data.internal_jump_down_connecting_wall_ids.resize(num_walls);
+		for (u32 n = 0; n < d.num_internal_jump_down_connecting_walls; n++) {
+			u32 wall_id = p_mesh.data.internal_jump_down_wall_ids[n];
+			const Wall &wall = p_mesh.get_wall(wall_id);
+			data.internal_jump_down_connecting_wall_indices[n * 2] = wall.vert_a;
+			data.internal_jump_down_connecting_wall_indices[(n * 2) + 1] = wall.vert_b;
+
+			data.internal_jump_down_connecting_wall_ids[n] = wall_id;
+		}
 	}
 
 	d.external_connecting_wall_indices = d.num_external_connecting_walls ? data.external_connecting_wall_indices.ptr() : nullptr;
 	d.external_connecting_wall_ids = d.num_external_connecting_walls ? data.external_connecting_wall_ids.ptr() : nullptr;
 
-	d.internal_connecting_wall_indices = d.num_internal_connecting_walls ? data.internal_connecting_wall_indices.ptr() : nullptr;
-	d.internal_connecting_wall_ids = d.num_internal_connecting_walls ? data.internal_connecting_wall_ids.ptr() : nullptr;
-
+	d.internal_jump_up_connecting_wall_indices = d.num_internal_jump_up_connecting_walls ? data.internal_jump_up_connecting_wall_indices.ptr() : nullptr;
+	d.internal_jump_up_connecting_wall_ids = d.num_internal_jump_up_connecting_walls ? data.internal_jump_up_connecting_wall_ids.ptr() : nullptr;
+	
+	d.internal_jump_down_connecting_wall_indices = d.num_internal_jump_down_connecting_walls ? data.internal_jump_down_connecting_wall_indices.ptr() : nullptr;
+	d.internal_jump_down_connecting_wall_ids = d.num_internal_jump_down_connecting_walls ? data.internal_jump_down_connecting_wall_ids.ptr() : nullptr;
+	
 	d.fixed_point_to_float_offset = p_mesh._fp_to_f32_offset;
 	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
 	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
@@ -1273,7 +1307,10 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.ceiling.num_polys))
 		return false;
 
-	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.num_internal_connecting_walls))
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.num_internal_jump_up_connecting_walls))
+		return false;
+
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.num_internal_jump_down_connecting_walls))
 		return false;
 
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.num_external_connecting_walls))
@@ -1344,8 +1381,11 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	TVector<u32> ceil_poly_num_inds;
 	ceil_poly_num_inds.resize(md.ceiling.num_polys);
 
-	TVector<u32> internal_connecting_wall_ids;
-	internal_connecting_wall_ids.resize(md.num_internal_connecting_walls);
+	TVector<u32> internal_jump_up_connecting_wall_ids;
+	internal_jump_up_connecting_wall_ids.resize(md.num_internal_jump_up_connecting_walls);
+
+	TVector<u32> internal_jump_down_connecting_wall_ids;
+	internal_jump_down_connecting_wall_ids.resize(md.num_internal_jump_down_connecting_walls);
 
 	TVector<u32> external_connecting_wall_ids;
 	external_connecting_wall_ids.resize(md.num_external_connecting_walls);
@@ -1408,13 +1448,22 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	}
 	log_load("Ceil Polys read OK.");
 
-	for (u32 n = 0; n < md.num_internal_connecting_walls; n++) {
-		if (!RawLoader::read_u32(&p_data, p_num_bytes, internal_connecting_wall_ids[n])) {
-			log("Failed to read internal connecting wall id.");
+	for (u32 n = 0; n < md.num_internal_jump_up_connecting_walls; n++) {
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, internal_jump_up_connecting_wall_ids[n])) {
+			log("Failed to read internal jump up connecting wall id.");
 			return false;
 		}
 	}
-	log_load("Internal connecting walls read OK.");
+	log_load("Internal jump up connecting walls read OK.");
+
+	for (u32 n = 0; n < md.num_internal_jump_down_connecting_walls; n++) {
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, internal_jump_down_connecting_wall_ids[n])) {
+			log("Failed to read internal jump down connecting wall id.");
+			return false;
+		}
+	}
+	log_load("Internal jump down connecting walls read OK.");
+
 	for (u32 n = 0; n < md.num_external_connecting_walls; n++) {
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, external_connecting_wall_ids[n])) {
 			log("Failed to read external connecting wall id.");
@@ -1434,10 +1483,9 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	md.ceiling.poly_num_indices = ceil_poly_num_inds.ptr();
 
 	md.external_connecting_wall_ids = external_connecting_wall_ids.ptr();
-	md.internal_connecting_wall_ids = internal_connecting_wall_ids.ptr();
+	md.internal_jump_up_connecting_wall_ids = internal_jump_up_connecting_wall_ids.ptr();
 
 	r_mesh.data.is_valid = load_working_data(md, r_mesh);
-	;
 
 	return r_mesh.data.is_valid;
 }
@@ -1479,9 +1527,13 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_u32(_save_data, md.ceiling.num_indices);
 	RawLoader::write_u32(_save_data, md.ceiling.num_polys);
 
-	RawLoader::write_u32(_save_data, md.num_internal_connecting_walls);
+	RawLoader::write_u32(_save_data, md.num_internal_jump_up_connecting_walls);
+	RawLoader::write_u32(_save_data, md.num_internal_jump_down_connecting_walls);
 	RawLoader::write_u32(_save_data, md.num_external_connecting_walls);
-
+	
+	log(String("Wrote ") + md.num_internal_jump_up_connecting_walls + " jump up internal walls.");
+	log(String("Wrote ") + md.num_internal_jump_down_connecting_walls + " jump down internal walls.");
+	
 	RawLoader::write_fpoint3(_save_data, md.fixed_point_to_float_offset);
 	RawLoader::write_f32(_save_data, md.fixed_point_to_float_scale);
 	RawLoader::write_fpoint3(_save_data, md.float_to_fixed_point_offset);
@@ -1495,9 +1547,13 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	prepare_raw_data_submesh(md.floor);
 	prepare_raw_data_submesh(md.ceiling);
 
-	for (u32 n = 0; n < md.num_internal_connecting_walls; n++) {
-		RawLoader::write_u32(_save_data, md.internal_connecting_wall_ids[n]);
+	for (u32 n = 0; n < md.num_internal_jump_up_connecting_walls; n++) {
+		RawLoader::write_u32(_save_data, md.internal_jump_up_connecting_wall_ids[n]);
 	}
+	for (u32 n = 0; n < md.num_internal_jump_down_connecting_walls; n++) {
+		RawLoader::write_u32(_save_data, md.internal_jump_down_connecting_wall_ids[n]);
+	}
+	
 	for (u32 n = 0; n < md.num_external_connecting_walls; n++) {
 		RawLoader::write_u32(_save_data, md.external_connecting_wall_ids[n]);
 	}
@@ -1572,9 +1628,9 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 	r_mesh._aabb = p_data.aabb;
 
 	// Connecting walls
-	r_mesh.data.internal_wall_ids.resize(p_data.num_internal_connecting_walls);
-	for (u32 n = 0; n < p_data.num_internal_connecting_walls; n++) {
-		r_mesh.data.internal_wall_ids[n] = p_data.internal_connecting_wall_ids[n];
+	r_mesh.data.internal_jump_up_wall_ids.resize(p_data.num_internal_jump_up_connecting_walls);
+	for (u32 n = 0; n < p_data.num_internal_jump_up_connecting_walls; n++) {
+		r_mesh.data.internal_jump_up_wall_ids[n] = p_data.internal_jump_up_connecting_wall_ids[n];
 	}
 
 	r_mesh.data.external_wall_ids.resize(p_data.num_external_connecting_walls);
@@ -1708,7 +1764,8 @@ void Loader::_load(Mesh &r_mesh) {
 	}
 
 	// If we were loading from extended mesh, we no longer require storing the external wall pairs.
-	r_mesh.data.internal_wall_pairs.clear();
+	r_mesh.data.internal_jump_up_wall_pairs.clear();
+	r_mesh.data.internal_jump_down_wall_pairs.clear();
 	r_mesh.data.external_wall_pairs.clear();
 }
 

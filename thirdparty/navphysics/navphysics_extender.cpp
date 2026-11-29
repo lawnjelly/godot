@@ -10,8 +10,8 @@ void MeshExtender::llog(String p_sz) {
 }
 
 void MeshExtender::push_explicit_internal_wall_pairs(Mesh &r_mesh) {
-	for (u32 n = 0; n < r_mesh.data.internal_wall_ids.size(); n++) {
-		u32 wall_id = r_mesh.data.internal_wall_ids[n];
+	for (u32 n = 0; n < r_mesh.data.internal_jump_up_wall_ids.size(); n++) {
+		u32 wall_id = r_mesh.data.internal_jump_up_wall_ids[n];
 
 		// If lipped, we delay the adding of the edge until it has been extended.
 		if (r_mesh.data.lipped_wall_ids.contains(wall_id)) {
@@ -23,7 +23,23 @@ void MeshExtender::push_explicit_internal_wall_pairs(Mesh &r_mesh) {
 		Mesh::WallPair pair;
 		pair.vert_ids[0] = wall.vert_a;
 		pair.vert_ids[1] = wall.vert_b;
-		r_mesh.data.internal_wall_pairs.push_back(pair);
+		r_mesh.data.internal_jump_up_wall_pairs.push_back(pair);
+	}
+
+	for (u32 n = 0; n < r_mesh.data.internal_jump_down_wall_ids.size(); n++) {
+		u32 wall_id = r_mesh.data.internal_jump_down_wall_ids[n];
+
+		// If lipped, we delay the adding of the edge until it has been extended.
+		if (r_mesh.data.lipped_wall_ids.contains(wall_id)) {
+			continue;
+		}
+
+		const Wall &wall = r_mesh.get_wall(wall_id);
+
+		Mesh::WallPair pair;
+		pair.vert_ids[0] = wall.vert_a;
+		pair.vert_ids[1] = wall.vert_b;
+		r_mesh.data.internal_jump_down_wall_pairs.push_back(pair);
 	}
 }
 
@@ -73,7 +89,7 @@ void MeshExtender::push_extended_connection_new(Mesh &r_mesh, const EdgeWall &p_
 			r_mesh.data.external_wall_pairs.push_back(pair);
 			NP_LOG(String("Pushing external pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
 		} else {
-			r_mesh.data.internal_wall_pairs.push_back(pair);
+			r_mesh.data.internal_jump_up_wall_pairs.push_back(pair);
 			NP_LOG(String("Pushing internal pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
 		}
 	}
@@ -163,7 +179,7 @@ u32 MeshExtender::create_final_mesh_vert(const EdgeWall &p_wall, Mesh &r_mesh, u
 	if (ept.final_vert_id != UINT32_MAX) {
 		return ept.final_vert_id;
 	}
-	
+
 	const IPoint2 &pos2 = ept.pos;
 	IPoint3 pos = IPoint3::from(pos2);
 	pos.y = r_mesh.find_height_on_poly_plane(p_wall.poly_id, pos2);
@@ -177,7 +193,7 @@ u32 MeshExtender::create_final_mesh_vert(const EdgeWall &p_wall, Mesh &r_mesh, u
 
 	// reconstruct vec3 versions
 	FPoint3 reconstructed = r_mesh.fixed_point_to_float(pos);
-	
+
 	//FPoint2 c2 = r_mesh.fixed_point2_to_float2(pos2);
 	//FPoint3 c3 = FPoint3::make(c2.x, height, c2.y);
 
@@ -429,7 +445,7 @@ void MeshExtender::calculate_poly_bound(Mesh::SubMesh &r_submesh, u32 p_poly_id)
 		bound.expand_to_fast(r_submesh.verts[ind]);
 	}
 	bound.increment_size();
-	
+
 	NP_DEV_ASSERT(!bound.is_empty_or_negative());
 }
 
@@ -529,7 +545,7 @@ bool MeshExtender::extend_mesh(Mesh &r_mesh) {
 	ex.orig_num_polys = r_mesh.get_num_polys();
 
 	NP_DEV_ASSERT(!r_mesh.data.external_wall_pairs.size());
-	NP_DEV_ASSERT(!r_mesh.data.internal_wall_pairs.size());
+	NP_DEV_ASSERT(!r_mesh.data.internal_jump_up_wall_pairs.size());
 
 	push_explicit_internal_wall_pairs(r_mesh);
 
@@ -688,7 +704,7 @@ void MeshExtender::add_cwall_to_edges(u32 p_cwall_id, const Mesh &p_mesh) {
 	ew.connecting_wall_id = p_cwall_id;
 	ew.normal = -wall.normal; // We want to push outward from the edge, rather than inward.
 	ew.poly_id = wall.poly_id;
-	ew.external = !p_mesh.data.internal_wall_ids.contains(p_cwall_id);
+	ew.external = !p_mesh.data.internal_jump_up_wall_ids.contains(p_cwall_id);
 
 	for (u32 n = 0; n < _edges.size(); n++) {
 		Edge &edge = _edges[n];

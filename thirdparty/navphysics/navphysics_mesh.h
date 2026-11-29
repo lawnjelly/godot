@@ -92,9 +92,12 @@ class Mesh {
 		TVector<u32> external_wall_ids_final;
 
 		// These are prior to extending.
-		TVector<u32> internal_wall_ids;
+		TVector<u32> internal_jump_up_wall_ids;
+		TVector<u32> internal_jump_down_wall_ids;
+		
 		// For finding internal walls after extending.
-		TVector<WallPair> internal_wall_pairs;
+		TVector<WallPair> internal_jump_up_wall_pairs;
+		TVector<WallPair> internal_jump_down_wall_pairs;
 
 		TVector<u32> lipped_wall_ids;
 
@@ -194,8 +197,11 @@ public:
 			data.external_wall_ids.clear();
 			data.external_wall_pairs.clear();
 
-			data.internal_wall_ids.clear();
-			data.internal_wall_pairs.clear();
+			data.internal_jump_up_wall_ids.clear();
+			data.internal_jump_up_wall_pairs.clear();
+			
+			data.internal_jump_down_wall_ids.clear();
+			data.internal_jump_down_wall_pairs.clear();
 
 			data.lipped_wall_ids.clear();
 		}

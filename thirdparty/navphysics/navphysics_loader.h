@@ -36,9 +36,12 @@ class Loader {
 		TVector<u32> external_connecting_wall_indices;
 		TVector<u32> external_connecting_wall_ids;
 
-		TVector<u32> internal_connecting_wall_indices;
-		TVector<u32> internal_connecting_wall_ids;
-
+		TVector<u32> internal_jump_up_connecting_wall_indices;
+		TVector<u32> internal_jump_up_connecting_wall_ids;
+		
+		TVector<u32> internal_jump_down_connecting_wall_indices;
+		TVector<u32> internal_jump_down_connecting_wall_ids;
+		
 		TVector<u32> poly_num_indices;
 		TVector<u32> ceil_poly_num_indices;
 		Vector<u8> poly_types;
@@ -81,10 +84,15 @@ public:
 		// Num indices will be twice the number of connecting walls.
 		const u32 *external_connecting_wall_ids = nullptr;
 		const u32 *external_connecting_wall_indices = nullptr;
-		const u32 *internal_connecting_wall_ids = nullptr;
-		const u32 *internal_connecting_wall_indices = nullptr;
-
-		u32 num_internal_connecting_walls = 0;
+		
+		const u32 *internal_jump_up_connecting_wall_ids = nullptr;
+		const u32 *internal_jump_up_connecting_wall_indices = nullptr;
+		
+		const u32 *internal_jump_down_connecting_wall_ids = nullptr;
+		const u32 *internal_jump_down_connecting_wall_indices = nullptr;
+		
+		u32 num_internal_jump_up_connecting_walls = 0;
+		u32 num_internal_jump_down_connecting_walls = 0;
 		u32 num_external_connecting_walls = 0;
 
 		freal float_to_fixed_point_scale;
