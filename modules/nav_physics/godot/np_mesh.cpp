@@ -861,6 +861,7 @@ LocalVector<int32_t> NPMesh::get_internal_wall_connection_indices() const {
 	loader.extract_working_data(md, *mesh);
 
 	LocalVector<int32_t> ret;
+
 	if (md.floor.num_indices) {
 		ret.resize(md.num_internal_jump_up_connecting_walls * 2);
 		memcpy(ret.ptr(), md.internal_jump_up_connecting_wall_indices, md.num_internal_jump_up_connecting_walls * 2 * sizeof(int32_t));

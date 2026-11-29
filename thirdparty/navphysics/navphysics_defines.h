@@ -51,7 +51,7 @@ namespace NavPhysics {
 // Was 7 until adding t-junctions in new baker.
 #define NAV_PHYSICS_POLY_MAX_VERTS 8
 
-enum LoaderEdgeFlags : u8 {
+enum class EdgeFlags : u8 {
 	EDGE_NONE = 0,
 	EDGE_JUMP_DOWN = 1 << 0,
 	EDGE_JUMP_UP = 1 << 1,

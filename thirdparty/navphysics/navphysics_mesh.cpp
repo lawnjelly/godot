@@ -1176,7 +1176,8 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	// First try the easiest, have we landed directly on a jump poly?
 	// But ONLY if we are set to allow jump downs.
-	if (is_link_internal_jump_down(p_source_wall_id)) {
+//	if (is_link_internal_jump_down(p_source_wall_id)) {
+	{
 		i32 highest_poly_height = INT32_MIN;
 		u32 best_jump_poly = UINT32_MAX;
 

@@ -483,11 +483,11 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 
 			if (p_mesh.edge_flags) {
 				u32 edge_flags = p_mesh.edge_flags[index_count];
-
-				if (edge_flags & NavPhysics::EDGE_JUMP_UP) {
+				
+				if (edge_flags & (u32) NavPhysics::EdgeFlags::EDGE_JUMP_UP) {
 					internal_jump_up_edge = true;
 				}
-				if (edge_flags & NavPhysics::EDGE_JUMP_DOWN) {
+				if (edge_flags & (u32) NavPhysics::EdgeFlags::EDGE_JUMP_DOWN) {
 					internal_jump_down_edge = true;
 				}
 			}
