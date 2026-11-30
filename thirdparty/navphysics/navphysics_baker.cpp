@@ -1407,7 +1407,7 @@ void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units) 
 						const i64 gap_bottom = MAX(static_cast<i64>(span.y), static_cast<i64>(nspan.y));
 						const i64 gap_top = MIN(span_ceil, nspan_ceil);
 
-						if ((gap_top - gap_bottom) >= static_cast<i64>(agent_height_units)) {
+						if (gap_top == INT64_MAX || (gap_top - gap_bottom) >= static_cast<i64>(agent_height_units)) {
 							if (dy < best_dy) {
 								best_dy = dy;
 								best_neighbor = n_idx;
@@ -1808,7 +1808,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const freal floor_link_climb = MAX(parameters.max_climb, min_slope_climb);
 	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
 	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);
-	
+
 	Parameters parameters_ceiling = parameters;
 	parameters_ceiling.walkable_slope = 60.0;
 	parameters_ceiling.max_climb = 1.5 * parameters.voxel_cell_size * Math::tan_real(Math::deg2rad(parameters_ceiling.walkable_slope));
@@ -1821,6 +1821,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	for (u32 n = 0; n < p_indices.size(); n++) {
 		raw_aabb.expand_to(p_verts[p_indices[n]]);
 	}
+
+	log(String("Bake world RAW AABB is : ") + raw_aabb);
 
 	const i32 half_range = (1 << (parameters.quantize_bits - 1)) - 1;
 	const f64 max_extent = MAX(static_cast<f64>(raw_aabb.get_max_extent()), 1e-3);
