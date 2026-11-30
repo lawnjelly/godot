@@ -1046,7 +1046,7 @@ bool NPMesh::bake(Node *p_node) {
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
-			const NavPhysics::FPoint3 &vt = baked_mesh_data_floor.vertices[v];
+			NavPhysics::FPoint3 vt = baked_mesh_data_floor.to_world(baked_mesh_data_floor.vertices[v]);
 			floor_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
 		}
 
@@ -1065,7 +1065,7 @@ bool NPMesh::bake(Node *p_node) {
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {
-			const NavPhysics::FPoint3 &vt = baked_mesh_data_ceiling.vertices[v];
+			NavPhysics::FPoint3 vt = baked_mesh_data_ceiling.to_world(baked_mesh_data_ceiling.vertices[v]);
 			ceiling_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
 		}
 

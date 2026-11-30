@@ -22,35 +22,6 @@ static inline const u32 *_poly_vert_indices(const Vector<Baker::NavPolyVert> &p_
 	return r_heap.ptr();
 }
 
-static inline i64 _round_div_i64(i64 p_num, i64 p_den) {
-	if (p_num >= 0) {
-		return (p_num + (p_den >> 1)) / p_den;
-	}
-	return -((-p_num + (p_den >> 1)) / p_den);
-}
-
-static inline u64 _div_u128_u64(const Math::U128 &p_num, u64 p_den) {
-	if (p_num.hi == 0) {
-		return p_num.lo / p_den;
-	}
-#if defined(__SIZEOF_INT128__)
-	const unsigned __int128 n = (static_cast<unsigned __int128>(p_num.hi) << 64) | p_num.lo;
-	return static_cast<u64>(n / p_den);
-#else
-	u64 q = 0;
-	u64 rem = p_num.hi;
-	for (i32 bit = 63; bit >= 0; --bit) {
-		const bool msb = (rem >> 63) != 0;
-		rem = (rem << 1) | ((p_num.lo >> bit) & 1ULL);
-		if (msb || rem >= p_den) {
-			rem -= p_den;
-			q |= (1ULL << bit);
-		}
-	}
-	return q;
-#endif
-}
-
 static inline i64 _round_div_s128_i64(i64 p_a, i64 p_b, u64 p_den) {
 	if (p_a == 0 || p_b == 0) {
 		return 0;
@@ -58,7 +29,7 @@ static inline i64 _round_div_s128_i64(i64 p_a, i64 p_b, u64 p_den) {
 	const bool neg = (p_a < 0) != (p_b < 0);
 	const Math::U128 prod = Math::U128::mul_u64(Math::uabs64(p_a), Math::uabs64(p_b));
 	const Math::U128 rounded = prod + Math::U128::from_u64(p_den >> 1);
-	const u64 q = _div_u128_u64(rounded, p_den);
+	const u64 q = Math::_div_u128_u64(rounded, p_den);
 	return neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
@@ -406,7 +377,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 		const u32 m = poly.size();
 		const u32 k_next = (edge_k + 1) % m;
 		const u32 u = poly[edge_k].vert;
-		const u32 v = poly[k_next].vert;
+		// const u32 v = poly[k_next].vert;
 		const u8 orig_flag = poly[edge_k].edge_flags;
 
 		IPoint3 A, B;
@@ -598,7 +569,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 						num = -num;
 					}
 					const Math::U128 num_q30 = Math::U128::mul_u64(Math::uabs64(num), Math::NP_Q30_ONE);
-					const i64 t = static_cast<i64>(_div_u128_u64(num_q30 + Math::U128::from_u64(static_cast<u64>(den) >> 1), static_cast<u64>(den)));
+					const i64 t = static_cast<i64>(Math::_div_u128_u64(num_q30 + Math::U128::from_u64(static_cast<u64>(den) >> 1), static_cast<u64>(den)));
 					if (in0) {
 						t1_q30 = MIN(t1_q30, t);
 					} else {
@@ -647,7 +618,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			// 4. Height check at the overlapping midpoint.
 			const u64 d_mid = d0 + (span_d >> 1);
 			const i64 yL = static_cast<i64>(L.a.y) + _round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq);
-			const i64 yU = _round_div_i64(static_cast<i64>(C_clip.y) + D_clip.y, 2);
+			const i64 yU = Math::_round_div_i64(static_cast<i64>(C_clip.y) + D_clip.y, 2);
 			const i64 dy = yU - yL;
 			if (dy <= p_min_jump_height || dy > p_max_jump_height) {
 				continue;

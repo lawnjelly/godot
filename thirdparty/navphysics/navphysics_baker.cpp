@@ -11,35 +11,6 @@ static inline i64 _floor_div(i64 p_a, i64 p_b) {
 	return (p_a >= 0) ? (p_a / p_b) : ((p_a - p_b + 1) / p_b);
 }
 
-static inline i64 _round_div_i64(i64 p_num, i64 p_den) {
-	if (p_num >= 0) {
-		return (p_num + (p_den >> 1)) / p_den;
-	}
-	return -((-p_num + (p_den >> 1)) / p_den);
-}
-
-static inline u64 _div_u128_u64(const Math::U128 &p_num, u64 p_den) {
-	if (p_num.hi == 0) {
-		return p_num.lo / p_den;
-	}
-#if defined(__SIZEOF_INT128__)
-	const unsigned __int128 n = (static_cast<unsigned __int128>(p_num.hi) << 64) | p_num.lo;
-	return static_cast<u64>(n / p_den);
-#else
-	u64 q = 0;
-	u64 rem = p_num.hi;
-	for (i32 bit = 63; bit >= 0; --bit) {
-		const bool msb = (rem >> 63) != 0;
-		rem = (rem << 1) | ((p_num.lo >> bit) & 1ULL);
-		if (msb || rem >= p_den) {
-			rem -= p_den;
-			q |= (1ULL << bit);
-		}
-	}
-	return q;
-#endif
-}
-
 static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2, u64 p_abs_area2) {
 	const Math::U128 t1 = Math::U128::mul_u64(Math::uabs64(p_w1), Math::uabs64(p_dy1));
 	const Math::U128 t2 = Math::U128::mul_u64(Math::uabs64(p_w2), Math::uabs64(p_dy2));
@@ -62,7 +33,7 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	const bool out_neg = (neg > pos);
 	const Math::U128 mag = out_neg ? (neg - pos) : (pos - neg);
 	const Math::U128 rounded = mag + Math::U128::from_u64(p_abs_area2 >> 1);
-	const u64 q = _div_u128_u64(rounded, p_abs_area2);
+	const u64 q = Math::_div_u128_u64(rounded, p_abs_area2);
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
@@ -256,8 +227,8 @@ void Baker::_point_segment_error_xz_y(const ContourVert &p, const ContourVert &a
 	const bool exceeds_y = abs_y_num > Math::U128::mul_u64(max_y_dev, len_sq);
 
 	r_exceeds = exceeds_xz || exceeds_y;
-	r_xz_dist_sq_q12 = _div_u128_u64((cross_sq << 12) + Math::U128::from_u64(len_sq >> 1), len_sq);
-	r_y_err_q6 = _div_u128_u64((abs_y_num << 6) + Math::U128::from_u64(len_sq >> 1), len_sq);
+	r_xz_dist_sq_q12 = Math::_div_u128_u64((cross_sq << 12) + Math::U128::from_u64(len_sq >> 1), len_sq);
+	r_y_err_q6 = Math::_div_u128_u64((abs_y_num << 6) + Math::U128::from_u64(len_sq >> 1), len_sq);
 }
 
 bool Baker::_tri_quality_xz(const IPoint3 &a, const IPoint3 &b, const IPoint3 &c, i64 sign,
@@ -1625,7 +1596,7 @@ void Baker::_bake_voxel(u32 vx, u32 vz, const TriVoxelCache &tri) {
 					}
 					const i64 z_scaled = static_cast<i64>(a.z) * den + num * dz;
 					if (z_scaled >= z0 * den && z_scaled <= z1 * den) {
-						const i64 y_hit = static_cast<i64>(a.y) + _round_div_i64(num * dy, den);
+						const i64 y_hit = static_cast<i64>(a.y) + Math::_round_div_i64(num * dy, den);
 						add_y(static_cast<i32>(y_hit));
 					}
 				}
@@ -1643,7 +1614,7 @@ void Baker::_bake_voxel(u32 vx, u32 vz, const TriVoxelCache &tri) {
 					}
 					const i64 x_scaled = static_cast<i64>(a.x) * den + num * dx;
 					if (x_scaled >= x0 * den && x_scaled <= x1 * den) {
-						const i64 y_hit = static_cast<i64>(a.y) + _round_div_i64(num * dy, den);
+						const i64 y_hit = static_cast<i64>(a.y) + Math::_round_div_i64(num * dy, den);
 						add_y(static_cast<i32>(y_hit));
 					}
 				}
@@ -1837,8 +1808,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const freal floor_link_climb = MAX(parameters.max_climb, min_slope_climb);
 	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
 	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);
-
-	parameters_ceiling = parameters;
+	
+	Parameters parameters_ceiling = parameters;
 	parameters_ceiling.walkable_slope = 60.0;
 	parameters_ceiling.max_climb = 1.5 * parameters.voxel_cell_size * Math::tan_real(Math::deg2rad(parameters_ceiling.walkable_slope));
 	parameters_ceiling.max_y_deviation = 0.05;

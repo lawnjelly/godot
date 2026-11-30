@@ -476,4 +476,34 @@ bool Math::sin_turn_greater_than(i64 p_cross, u64 p_len1_sq, u64 p_len2_sq,
 	}
 }
 
+i64 Math::_round_div_i64(i64 p_num, i64 p_den) {
+	if (p_num >= 0) {
+		return (p_num + (p_den >> 1)) / p_den;
+	}
+	return -((-p_num + (p_den >> 1)) / p_den);
+}
+
+u64 Math::_div_u128_u64(const Math::U128 &p_num, u64 p_den) {
+	if (p_num.hi == 0) {
+		return p_num.lo / p_den;
+	}
+#if defined(__SIZEOF_INT128__)
+	const unsigned __int128 n = (static_cast<unsigned __int128>(p_num.hi) << 64) | p_num.lo;
+	return static_cast<u64>(n / p_den);
+#else
+	u64 q = 0;
+	u64 rem = p_num.hi;
+	for (i32 bit = 63; bit >= 0; --bit) {
+		const bool msb = (rem >> 63) != 0;
+		rem = (rem << 1) | ((p_num.lo >> bit) & 1ULL);
+		if (msb || rem >= p_den) {
+			rem -= p_den;
+			q |= (1ULL << bit);
+		}
+	}
+	return q;
+#endif
+}
+
+
 } // namespace NavPhysics

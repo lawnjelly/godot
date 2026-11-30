@@ -142,6 +142,10 @@ public:
 	static bool sin_turn_greater_than(i64 p_cross, u64 p_len1_sq, u64 p_len2_sq,
 			bool p_thresh_negative, u32 p_thresh_sq_q30);
 	
+	// More high bitdepth helpers.
+	static i64 _round_div_i64(i64 p_num, i64 p_den);
+	static u64 _div_u128_u64(const Math::U128 &p_num, u64 p_den);
+	
 		   // Restriction is from 0 to 1.
 	static void restrict_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle, f32 p_restriction);
 	static void constrain_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle);
