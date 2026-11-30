@@ -294,27 +294,31 @@ bool Baker::_is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert
 bool Baker::_is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal max_y_deviation) const {
 	if (poly.size() <= 3)
 		return true;
-
+	
+	const freal cell_size = parameters.voxel_cell_size;
 	const ContourVert &p0 = verts[poly[0]];
 	const ContourVert &p1 = verts[poly[1]];
 	const ContourVert &p2 = verts[poly[2]];
-
-	const freal ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
-	const freal vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
-
+	
+	const freal ux = (p1.x - p0.x) * cell_size, uy = p1.y - p0.y, uz = (p1.z - p0.z) * cell_size;
+	const freal vx = (p2.x - p0.x) * cell_size, vy = p2.y - p0.y, vz = (p2.z - p0.z) * cell_size;
+	
 	freal nx = uy * vz - uz * vy;
 	freal ny = uz * vx - ux * vz;
 	freal nz = ux * vy - uy * vx;
 	const freal len = std::sqrt(nx * nx + ny * ny + nz * nz);
-	if (len <= 1e-6 || std::abs(ny) <= 1e-5)
+	if (len <= static_cast<freal>(1e-8) || std::abs(ny) <= static_cast<freal>(1e-5) * len)
 		return false;
 	nx /= len;
 	ny /= len;
 	nz /= len;
-
+	
 	for (u32 i = 3; i < poly.size(); ++i) {
 		const ContourVert &p = verts[poly[i]];
-		const freal dist = std::abs(nx * (p.x - p0.x) + ny * (p.y - p0.y) + nz * (p.z - p0.z));
+		const freal dx = (p.x - p0.x) * cell_size;
+		const freal dy = p.y - p0.y;
+		const freal dz = (p.z - p0.z) * cell_size;
+		const freal dist = std::abs(nx * dx + ny * dy + nz * dz);
 		if (dist > max_y_deviation) {
 			return false;
 		}
@@ -1522,14 +1526,26 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	// Store parameters locally rather than pass as an argument.
 	parameters = p_parameters;
 
+	// Sensible caps.
+	parameters.max_climb = MIN(parameters.max_climb, (freal)0.02);
+	
+	// Minimum vertical step needed for adjacent voxels on a continuous walkable slope to link.
+	const freal min_slope_climb = static_cast<freal>(1.5) * parameters.voxel_cell_size *
+			Math::tan_real(Math::deg2rad(parameters.walkable_slope));
+	const freal floor_link_climb = MAX(parameters.max_climb, min_slope_climb);
+	
+		   // Prevent artefacts without crushing max_y_deviation below voxel/contour noise when max_climb is small.
+	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
+	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);	
+	
 	// Prevent artefacts by scaling max y deviation according to the step size.
-	parameters.max_y_deviation = parameters.max_climb * 0.6;
+	//parameters.max_y_deviation = parameters.max_climb * 0.6;
 
 	// Use separate bake parameters for ceiling, as ceilings are only used
 	// for ray casting upward to find the ceiling height, so they can have abrupt changes,
 	// and should not be eroded.
 	parameters_ceiling = parameters;
-	parameters_ceiling.walkable_slope = 50.0; // 45 - 60 is reasonable hard coded.
+	parameters_ceiling.walkable_slope = 60.0; // 45 - 60 is reasonable hard coded.
 	parameters_ceiling.max_climb = 1.5 * parameters.voxel_cell_size * Math::tan_real(Math::deg2rad(parameters_ceiling.walkable_slope));
 	parameters_ceiling.max_y_deviation = 0.05;
 	parameters_ceiling.agent_radius = 0;
@@ -1637,9 +1653,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				bool is_ceiling = ceiling_run != 0;
 				const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
-
+				const freal link_climb = is_ceiling ? curr_parameters.max_climb : floor_link_climb;
+				
 				_build_open_spans(curr_parameters.agent_height, is_ceiling);
-				_link_open_spans(curr_parameters.agent_height, curr_parameters.max_climb);
+				_link_open_spans(curr_parameters.agent_height, link_climb);
 
 				// Measured in voxels.
 				_erode_walkable_area(curr_parameters.agent_radius / curr_parameters.voxel_cell_size, is_ceiling);

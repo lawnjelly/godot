@@ -476,7 +476,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 		return normal.length_squared();
 	};
 
-	auto is_valid_merged = [&](const Vector<Baker::NavPolyVert> &poly) -> bool {
+	auto is_valid_merged = [&](const Vector<Baker::NavPolyVert> &poly, freal p_curr_max_y_dev) -> bool {
 		const u32 m = poly.size();
 		if (m < 3) {
 			return false;
@@ -539,7 +539,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 			for (u32 i = 3; i < m; ++i) {
 				const FPoint3 &p = r_mesh.vertices[poly[i].vert];
 				const freal dist = std::abs(nx * (p.x - p0.x) + ny * (p.y - p0.y) + nz * (p.z - p0.z));
-				if (dist > p_max_y_deviation) {
+				if (dist > p_curr_max_y_dev) {
 					return false;
 				}
 			}
@@ -551,70 +551,80 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	Vector<Vector<Baker::NavPolyVert>> polys;
 	_unpack_polys(r_mesh, polys);
 
-	// 1. Merge remaining small polys into adjacent convex neighbors (even across region/tile seams)
-	bool merged_any = true;
-	while (merged_any) {
-		merged_any = false;
-		for (u32 i = 0; i < polys.size(); ++i) {
-			if (calc_newell_len_sq(polys[i]) > p_min_normal_len_sq) {
-				continue;
-			}
+	// 1. Merge remaining small polys into adjacent convex neighbors (even across region/tile seams).
+	//    Run strict coplanarity first, then a relaxed pass for tiny slivers (e.g. from T-junction Y snapping).
+	const freal pass_y_devs[2] = {
+		p_max_y_deviation,
+		MAX(p_max_y_deviation * static_cast<freal>(2.0), static_cast<freal>(0.05))
+	};
+	const u32 num_passes = (pass_y_devs[1] > pass_y_devs[0]) ? 2 : 1;
 
-			const Vector<Baker::NavPolyVert> &pa = polys[i];
-			freal best_len_sq = -1.0;
-			u32 best_j = UINT32_MAX;
-			u32 best_ea = 0, best_eb = 0;
-
-			for (u32 j = 0; j < polys.size(); ++j) {
-				if (j == i) {
-					continue;
-				}
-				const Vector<Baker::NavPolyVert> &pb = polys[j];
-				if (pa.size() + pb.size() - 2 > p_max_verts_per_poly) {
+	for (u32 pass = 0; pass < num_passes; ++pass) {
+		const freal curr_y_dev = pass_y_devs[pass];
+		bool merged_any = true;
+		while (merged_any) {
+			merged_any = false;
+			for (u32 i = 0; i < polys.size(); ++i) {
+				if (calc_newell_len_sq(polys[i]) > p_min_normal_len_sq) {
 					continue;
 				}
 
-				for (u32 ea = 0; ea < pa.size(); ++ea) {
-					const u32 u = pa[ea].vert;
-					const u32 v = pa[(ea + 1) % pa.size()].vert;
-					for (u32 eb = 0; eb < pb.size(); ++eb) {
-						if (pb[eb].vert == v && pb[(eb + 1) % pb.size()].vert == u) {
-							const FPoint3 &pu = r_mesh.vertices[u];
-							const FPoint3 &pv = r_mesh.vertices[v];
-							const freal len_sq = (pv.x - pu.x) * (pv.x - pu.x) + (pv.z - pu.z) * (pv.z - pu.z);
-							if (len_sq > best_len_sq) {
-								Vector<Baker::NavPolyVert> merged;
-								for (u32 k = 1; k < pa.size(); ++k) {
-									merged.push_back(pa[(ea + k) % pa.size()]);
-								}
-								for (u32 k = 1; k < pb.size(); ++k) {
-									merged.push_back(pb[(eb + k) % pb.size()]);
-								}
-								if (is_valid_merged(merged)) {
-									best_len_sq = len_sq;
-									best_j = j;
-									best_ea = ea;
-									best_eb = eb;
+				const Vector<Baker::NavPolyVert> &pa = polys[i];
+				freal best_len_sq = -1.0;
+				u32 best_j = UINT32_MAX;
+				u32 best_ea = 0, best_eb = 0;
+
+				for (u32 j = 0; j < polys.size(); ++j) {
+					if (j == i) {
+						continue;
+					}
+					const Vector<Baker::NavPolyVert> &pb = polys[j];
+					if (pa.size() + pb.size() - 2 > p_max_verts_per_poly) {
+						continue;
+					}
+
+					for (u32 ea = 0; ea < pa.size(); ++ea) {
+						const u32 u = pa[ea].vert;
+						const u32 v = pa[(ea + 1) % pa.size()].vert;
+						for (u32 eb = 0; eb < pb.size(); ++eb) {
+							if (pb[eb].vert == v && pb[(eb + 1) % pb.size()].vert == u) {
+								const FPoint3 &pu = r_mesh.vertices[u];
+								const FPoint3 &pv = r_mesh.vertices[v];
+								const freal len_sq = (pv.x - pu.x) * (pv.x - pu.x) + (pv.z - pu.z) * (pv.z - pu.z);
+								if (len_sq > best_len_sq) {
+									Vector<Baker::NavPolyVert> merged;
+									for (u32 k = 1; k < pa.size(); ++k) {
+										merged.push_back(pa[(ea + k) % pa.size()]);
+									}
+									for (u32 k = 1; k < pb.size(); ++k) {
+										merged.push_back(pb[(eb + k) % pb.size()]);
+									}
+									if (is_valid_merged(merged, curr_y_dev)) {
+										best_len_sq = len_sq;
+										best_j = j;
+										best_ea = ea;
+										best_eb = eb;
+									}
 								}
 							}
 						}
 					}
 				}
-			}
 
-			if (best_j != UINT32_MAX) {
-				const Vector<Baker::NavPolyVert> &pb = polys[best_j];
-				Vector<Baker::NavPolyVert> merged;
-				for (u32 k = 1; k < pa.size(); ++k) {
-					merged.push_back(pa[(best_ea + k) % pa.size()]);
+				if (best_j != UINT32_MAX) {
+					const Vector<Baker::NavPolyVert> &pb = polys[best_j];
+					Vector<Baker::NavPolyVert> merged;
+					for (u32 k = 1; k < pa.size(); ++k) {
+						merged.push_back(pa[(best_ea + k) % pa.size()]);
+					}
+					for (u32 k = 1; k < pb.size(); ++k) {
+						merged.push_back(pb[(best_eb + k) % pb.size()]);
+					}
+					polys[i] = merged;
+					polys.remove(best_j);
+					merged_any = true;
+					break;
 				}
-				for (u32 k = 1; k < pb.size(); ++k) {
-					merged.push_back(pb[(best_eb + k) % pb.size()]);
-				}
-				polys[i] = merged;
-				polys.remove(best_j);
-				merged_any = true;
-				break;
 			}
 		}
 	}
