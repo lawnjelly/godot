@@ -331,9 +331,14 @@ void Baker::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_
 
 			const u64 diag_len_sq = IPoint3::dist_sq_xz(a, c);
 			if (has_best) {
-				const int cmp = Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2);
-				if (cmp < 0 || (cmp == 0 && diag_len_sq >= best_diag_len_sq)) {
+				if (diag_len_sq > best_diag_len_sq) {
 					continue;
+				}
+				if (diag_len_sq == best_diag_len_sq) {
+					const int cmp = Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2);
+					if (cmp <= 0) {
+						continue;
+					}
 				}
 			}
 
@@ -367,10 +372,6 @@ void Baker::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_
 			rem.remove(best_ear_idx);
 		} else {
 			u32 fallback_idx = UINT32_MAX;
-			bool has_fb = false;
-			i64 fb_a2 = 0;
-			u64 fb_w1 = 0, fb_w2 = 0;
-			u64 fb_len_sq = UINT64_MAX;
 
 			for (u32 i = 0; i < m; ++i) {
 				const IPoint3 &a = verts[rem[(i + m - 1) % m]];
@@ -382,15 +383,18 @@ void Baker::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_
 				if (!_tri_quality_xz(a, b, c, sign, tri_a2, tri_w1, tri_w2)) {
 					continue;
 				}
-				const u64 d_sq = IPoint3::dist_sq_xz(a, c);
-				const int cmp = has_fb ? Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, fb_a2, fb_w1, fb_w2) : 1;
-				if (cmp > 0 || (cmp == 0 && d_sq < fb_len_sq)) {
-					has_fb = true;
-					fb_a2 = tri_a2;
-					fb_w1 = tri_w1;
-					fb_w2 = tri_w2;
-					fb_len_sq = d_sq;
-					fallback_idx = i;
+
+				const u64 diag_len_sq = IPoint3::dist_sq_xz(a, c);
+				if (has_best) {
+					if (diag_len_sq > best_diag_len_sq) {
+						continue;
+					}
+					if (diag_len_sq == best_diag_len_sq) {
+						const int cmp = Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2);
+						if (cmp <= 0) {
+							continue;
+						}
+					}
 				}
 			}
 			if (fallback_idx != UINT32_MAX) {
