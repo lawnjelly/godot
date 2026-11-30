@@ -2,14 +2,83 @@
 // SPDX-License-Identifier: MIT
 
 #include "navphysics_post_process.h"
+#include <cmath>
 
 namespace NavPhysics {
+
+static inline const u32 *_poly_vert_indices(const Vector<Baker::NavPolyVert> &p_poly,
+		u32 (&p_stack)[64], Vector<u32> &r_heap) {
+	const u32 m = p_poly.size();
+	if (m <= 64) {
+		for (u32 i = 0; i < m; ++i) {
+			p_stack[i] = p_poly[i].vert;
+		}
+		return p_stack;
+	}
+	r_heap.resize(m);
+	for (u32 i = 0; i < m; ++i) {
+		r_heap[i] = p_poly[i].vert;
+	}
+	return r_heap.ptr();
+}
+
+static inline i64 _round_div_i64(i64 p_num, i64 p_den) {
+	if (p_num >= 0) {
+		return (p_num + (p_den >> 1)) / p_den;
+	}
+	return -((-p_num + (p_den >> 1)) / p_den);
+}
+
+static inline u64 _div_u128_u64(const Math::U128 &p_num, u64 p_den) {
+	if (p_num.hi == 0) {
+		return p_num.lo / p_den;
+	}
+#if defined(__SIZEOF_INT128__)
+	const unsigned __int128 n = (static_cast<unsigned __int128>(p_num.hi) << 64) | p_num.lo;
+	return static_cast<u64>(n / p_den);
+#else
+	u64 q = 0;
+	u64 rem = p_num.hi;
+	for (i32 bit = 63; bit >= 0; --bit) {
+		const bool msb = (rem >> 63) != 0;
+		rem = (rem << 1) | ((p_num.lo >> bit) & 1ULL);
+		if (msb || rem >= p_den) {
+			rem -= p_den;
+			q |= (1ULL << bit);
+		}
+	}
+	return q;
+#endif
+}
+
+static inline i64 _round_div_s128_i64(i64 p_a, i64 p_b, u64 p_den) {
+	if (p_a == 0 || p_b == 0) {
+		return 0;
+	}
+	const bool neg = (p_a < 0) != (p_b < 0);
+	const Math::U128 prod = Math::U128::mul_u64(Math::uabs64(p_a), Math::uabs64(p_b));
+	const Math::U128 rounded = prod + Math::U128::from_u64(p_den >> 1);
+	const u64 q = _div_u128_u64(rounded, p_den);
+	return neg ? -static_cast<i64>(q) : static_cast<i64>(q);
+}
 
 #ifdef NP_DEV_ENABLED
 
 bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_stage,
-		bool p_require_strict_convex, freal p_min_edge_len, freal p_min_altitude, freal p_min_sin_angle) {
+		bool p_require_strict_convex, i32 p_min_edge_len, i32 p_min_altitude, u32 p_min_sin_sq_q30) {
+	const f64 q_scale = (p_mesh.quantize_scale > 0.0) ? p_mesh.quantize_scale : 1.0;
+	const i32 min_edge_len = (p_min_edge_len >= 0) ? p_min_edge_len : MAX(1, static_cast<i32>(std::llround(1e-3 * q_scale)));
+	const i32 min_altitude = (p_min_altitude >= 0) ? p_min_altitude : MAX(1, static_cast<i32>(std::llround(1e-3 * q_scale)));
+	const u64 min_edge_sq = static_cast<u64>(min_edge_len) * static_cast<u64>(min_edge_len);
+	const u64 min_alt_sq = static_cast<u64>(min_altitude) * static_cast<u64>(min_altitude);
+
+	const f64 newell_len_world = std::sqrt(Math::NP_NEWELL_NORMAL_THRESHOLD);
+	const u64 newell_len_units = static_cast<u64>(MAX(1LL, static_cast<i64>(std::llround(newell_len_world * q_scale * q_scale))));
+	const Math::U128 min_newell_sq = Math::U128::mul_u64(newell_len_units, newell_len_units);
+
 	u32 bad_count = 0;
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
 
 	for (u32 p = 0; p < p_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = p_mesh.polys[p];
@@ -20,106 +89,54 @@ bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_
 			continue;
 		}
 
-		// 1. Duplicate vertex indices in the same poly
-		bool dup_vert = false;
-		for (u32 i = 0; i < m && !dup_vert; ++i) {
-			const u32 vi = p_mesh.poly_verts[poly.first_index + i].vert;
-			for (u32 j = i + 1; j < m; ++j) {
-				if (vi == p_mesh.poly_verts[poly.first_index + j].vert) {
-					dup_vert = true;
-					break;
-				}
+		const u32 *idx_ptr = nullptr;
+		if (m <= 64) {
+			for (u32 i = 0; i < m; ++i) {
+				stack_idx[i] = p_mesh.poly_verts[poly.first_index + i].vert;
 			}
+			idx_ptr = stack_idx;
+		} else {
+			heap_idx.resize(m);
+			for (u32 i = 0; i < m; ++i) {
+				heap_idx[i] = p_mesh.poly_verts[poly.first_index + i].vert;
+			}
+			idx_ptr = heap_idx.ptr();
 		}
 
-		// 2. Signed area (CW in XZ => area2 > 0), min edge length, max edge length
-		freal area2 = 0;
-		freal min_edge_sq = FLT_MAX;
-		freal max_edge_sq = 0;
-		for (u32 i = 0; i < m; ++i) {
-			const FPoint3 &a = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + i].vert];
-			const FPoint3 &b = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + ((i + 1) % m)].vert];
-			area2 += (a.x * b.z - b.x * a.z);
+		PolyGeom::MetricsXZ metrics;
+		PolyGeom::calc_poly_metrics_xz(p_mesh.vertices.ptr(), idx_ptr, m, metrics);
 
-			const freal dx = b.x - a.x;
-			const freal dz = b.z - a.z;
-			const freal len_sq = dx * dx + dz * dz;
-			if (len_sq < min_edge_sq) {
-				min_edge_sq = len_sq;
-			}
-			if (len_sq > max_edge_sq) {
-				max_edge_sq = len_sq;
-			}
-		}
-
-		const freal min_edge = std::sqrt(min_edge_sq);
-		const freal max_edge = std::sqrt(max_edge_sq);
-		const freal altitude = (max_edge > static_cast<freal>(1e-8)) ? (area2 / max_edge) : static_cast<freal>(0.0);
-
-		// 3. Convexity / collinearity check
-		freal min_sin = FLT_MAX;
-		for (u32 i = 0; i < m; ++i) {
-			const FPoint3 &a = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + ((i + m - 1) % m)].vert];
-			const FPoint3 &b = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + i].vert];
-			const FPoint3 &c = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + ((i + 1) % m)].vert];
-
-			const freal abx = b.x - a.x, abz = b.z - a.z;
-			const freal bcx = c.x - b.x, bcz = c.z - b.z;
-			const freal lab = std::sqrt(abx * abx + abz * abz);
-			const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
-			if (lab > static_cast<freal>(1e-8) && lbc > static_cast<freal>(1e-8)) {
-				const freal sin_turn = (abx * bcz - abz * bcx) / (lab * lbc);
-				if (sin_turn < min_sin) {
-					min_sin = sin_turn;
-				}
-			} else {
-				min_sin = -1.0;
-			}
-		}
-
-		const freal sin_thresh = p_require_strict_convex ? p_min_sin_angle : static_cast<freal>(-1e-4);
-		if (dup_vert || area2 <= static_cast<freal>(1e-7) || min_edge < p_min_edge_len ||
-				altitude < p_min_altitude || min_sin <= sin_thresh) {
-			if (bad_count < 10) { // Avoid log spam
-				const FPoint3 &p0 = p_mesh.vertices[p_mesh.poly_verts[poly.first_index].vert];
+		if (!PolyGeom::check_metrics_quality(metrics, p_require_strict_convex,
+					min_edge_sq, min_alt_sq, false, p_min_sin_sq_q30)) {
+			if (bad_count < 10) {
+				const IPoint3 &p0 = p_mesh.vertices[idx_ptr[0]];
+				const u64 min_edge = Math::isqrt64(metrics.min_edge_sq);
+				const u64 max_edge = Math::isqrt64(metrics.max_edge_sq);
+				const i64 alt = (max_edge > 0) ? (metrics.area2 / static_cast<i64>(max_edge)) : 0;
 				log(String("[Validate:") + p_stage + "] bad poly " + p +
 						" verts=" + m +
-						" dup=" + (dup_vert ? 1 : 0) +
-						" area2=" + area2 +
-						" min_edge=" + min_edge +
-						" alt=" + altitude +
-						" min_sin=" + min_sin +
+						" dup=" + (metrics.dup_vert ? 1 : 0) +
+						" area2=" + static_cast<i32>(CLAMP(metrics.area2, static_cast<i64>(INT32_MIN), static_cast<i64>(INT32_MAX))) +
+						" min_edge=" + static_cast<u32>(MIN(min_edge, static_cast<u64>(UINT32_MAX))) +
+						" alt=" + static_cast<i32>(CLAMP(alt, static_cast<i64>(INT32_MIN), static_cast<i64>(INT32_MAX))) +
 						" near=(" + p0.x + "," + p0.y + "," + p0.z + ")");
 			}
 			bad_count++;
 		}
 
-		FPoint3 newell(0, 0, 0);
-		for (u32 i = 0; i < m; ++i) {
-			const FPoint3 &pi = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + i].vert];
-			const FPoint3 &pj = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + ((i + 1) % m)].vert];
-			newell.x += (pi.z + pj.z) * (pj.y - pi.y);
-			newell.y += (pi.x + pj.x) * (pj.z - pi.z);
-			newell.z += (pi.y + pj.y) * (pj.x - pi.x);
-		}
-		const freal newell_len_sq = newell.length_squared();
-
-		if (newell_len_sq <= (freal)Math::NP_NEWELL_NORMAL_THRESHOLD) {
+		if (metrics.newell_len_sq <= min_newell_sq) {
 			log(String("[Validate:") + p_stage + "] poly " + p + " failed newell check (" + m + ")");
 			bad_count++;
 		}
 	}
 
-	//if (bad_count > 0) {
-	{
-		log(String("[Validate:") + p_stage + "] TOTAL polys : " + p_mesh.polys.size() + ", TOTAL bad polys: " + bad_count);
-	}
+	log(String("[Validate:") + p_stage + "] TOTAL polys : " + p_mesh.polys.size() + ", TOTAL bad polys: " + bad_count);
 	return bad_count == 0;
 }
 
 void PostProcess::debug_dump_near(const Baker::NavMeshData &p_mesh, const char *p_stage,
-		freal p_cx, freal p_cz, freal p_radius) const {
-	const freal r_sq = p_radius * p_radius;
+		i32 p_cx, i32 p_cz, i32 p_radius) const {
+	const u64 r_sq = static_cast<u64>(p_radius) * static_cast<u64>(p_radius);
 
 	std::unordered_map<u64, u8> directed_edges;
 	directed_edges.reserve(p_mesh.poly_verts.size());
@@ -138,9 +155,10 @@ void PostProcess::debug_dump_near(const Baker::NavMeshData &p_mesh, const char *
 		const Baker::NavPoly &poly = p_mesh.polys[p];
 		bool near = false;
 		for (u32 k = 0; k < poly.num_indices; ++k) {
-			const FPoint3 &v = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + k].vert];
-			const freal dx = v.x - p_cx, dz = v.z - p_cz;
-			if (dx * dx + dz * dz <= r_sq) {
+			const IPoint3 &v = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + k].vert];
+			const i64 dx = static_cast<i64>(v.x) - p_cx;
+			const i64 dz = static_cast<i64>(v.z) - p_cz;
+			if (static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz) <= r_sq) {
 				near = true;
 				break;
 			}
@@ -153,7 +171,7 @@ void PostProcess::debug_dump_near(const Baker::NavMeshData &p_mesh, const char *
 		for (u32 k = 0; k < poly.num_indices; ++k) {
 			const u32 vi = p_mesh.poly_verts[poly.first_index + k].vert;
 			const u32 vj = p_mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert;
-			const FPoint3 &v = p_mesh.vertices[vi];
+			const IPoint3 &v = p_mesh.vertices[vi];
 			const bool open = (directed_edges.count(_make_edge_key(vj, vi)) == 0);
 			s += String("[") + vi + ":(" + v.x + "," + v.y + "," + v.z + ")" + (open ? " OPEN" : "") + "] ";
 		}
@@ -163,139 +181,49 @@ void PostProcess::debug_dump_near(const Baker::NavMeshData &p_mesh, const char *
 
 #endif
 
-void PostProcess::_calc_poly_metrics_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts,
-		bool &r_dup_vert, freal &r_newell_len_sq, freal &r_area2,
-		freal &r_min_edge, freal &r_altitude, freal &r_min_sin) const {
-	const u32 m = p_poly.size();
-	r_dup_vert = false;
-	r_newell_len_sq = 0;
-	r_area2 = 0;
-	r_min_edge = FLT_MAX;
-	r_altitude = 0;
-	r_min_sin = FLT_MAX;
-
-	if (m < 3) {
-		r_min_edge = 0;
-		r_min_sin = static_cast<freal>(-1.0);
-		return;
-	}
-
-	for (u32 i = 0; i < m && !r_dup_vert; ++i) {
-		for (u32 j = i + 1; j < m; ++j) {
-			if (p_poly[i].vert == p_poly[j].vert) {
-				r_dup_vert = true;
-				break;
-			}
-		}
-	}
-
-	freal max_edge_sq = 0;
-	freal min_edge_sq = FLT_MAX;
-	FPoint3 newell(0, 0, 0);
-
-	for (u32 i = 0; i < m; ++i) {
-		const FPoint3 &a = p_verts[p_poly[i].vert];
-		const FPoint3 &b = p_verts[p_poly[(i + 1) % m].vert];
-		r_area2 += (a.x * b.z - b.x * a.z);
-
-		const freal dx = b.x - a.x;
-		const freal dz = b.z - a.z;
-		const freal len_sq = dx * dx + dz * dz;
-		if (len_sq < min_edge_sq) {
-			min_edge_sq = len_sq;
-		}
-		if (len_sq > max_edge_sq) {
-			max_edge_sq = len_sq;
-		}
-
-		newell.x += (a.z + b.z) * (b.y - a.y);
-		newell.y += (a.x + b.x) * (b.z - a.z);
-		newell.z += (a.y + b.y) * (b.x - a.x);
-	}
-
-	r_newell_len_sq = newell.length_squared();
-	r_min_edge = std::sqrt(min_edge_sq);
-	const freal max_edge = std::sqrt(max_edge_sq);
-	r_altitude = (max_edge > static_cast<freal>(1e-8)) ? (r_area2 / max_edge) : static_cast<freal>(0);
-
-	for (u32 i = 0; i < m; ++i) {
-		const FPoint3 &a = p_verts[p_poly[(i + m - 1) % m].vert];
-		const FPoint3 &b = p_verts[p_poly[i].vert];
-		const FPoint3 &c = p_verts[p_poly[(i + 1) % m].vert];
-		const freal abx = b.x - a.x, abz = b.z - a.z;
-		const freal bcx = c.x - b.x, bcz = c.z - b.z;
-		const freal lab = std::sqrt(abx * abx + abz * abz);
-		const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
-		if (lab <= static_cast<freal>(1e-8) || lbc <= static_cast<freal>(1e-8)) {
-			r_min_sin = static_cast<freal>(-1.0);
-			break;
-		}
-		const freal sin_turn = (abx * bcz - abz * bcx) / (lab * lbc);
-		if (sin_turn < r_min_sin) {
-			r_min_sin = sin_turn;
-		}
-	}
+void PostProcess::_calc_poly_metrics_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<IPoint3> &p_verts,
+		PolyGeom::MetricsXZ &r_metrics) const {
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
+	const u32 *idx_ptr = _poly_vert_indices(p_poly, stack_idx, heap_idx);
+	PolyGeom::calc_poly_metrics_xz(p_verts.ptr(), idx_ptr, p_poly.size(), r_metrics);
 }
 
-bool PostProcess::_is_poly_coplanar_y(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts,
-		freal p_max_y_deviation) const {
-	const u32 m = p_poly.size();
-	if (m <= 3) {
-		return true;
-	}
-	const FPoint3 &p0 = p_verts[p_poly[0].vert];
-	const FPoint3 &p1 = p_verts[p_poly[1].vert];
-	const FPoint3 &p2 = p_verts[p_poly[2].vert];
-	const freal ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
-	const freal vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
-	freal nx = uy * vz - uz * vy;
-	freal ny = uz * vx - ux * vz;
-	freal nz = ux * vy - uy * vx;
-	const freal len = std::sqrt(nx * nx + ny * ny + nz * nz);
-	if (len <= static_cast<freal>(1e-6) || std::abs(ny) <= static_cast<freal>(1e-5) * len) {
+bool PostProcess::_is_poly_coplanar_y(const Vector<Baker::NavPolyVert> &p_poly, const Vector<IPoint3> &p_verts,
+		u64 p_max_y_deviation) const {
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
+	const u32 *idx_ptr = _poly_vert_indices(p_poly, stack_idx, heap_idx);
+	return PolyGeom::is_poly_coplanar_y(p_verts.ptr(), idx_ptr, p_poly.size(), p_max_y_deviation);
+}
+
+bool PostProcess::_is_poly_valid_strict(const Vector<Baker::NavPolyVert> &p_poly, const Vector<IPoint3> &p_verts,
+		u64 p_max_y_deviation, u64 p_min_edge_sq, u64 p_min_alt_sq, u32 p_min_sin_sq_q30) const {
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
+	const u32 *idx_ptr = _poly_vert_indices(p_poly, stack_idx, heap_idx);
+	PolyGeom::MetricsXZ metrics;
+	PolyGeom::calc_poly_metrics_xz(p_verts.ptr(), idx_ptr, p_poly.size(), metrics);
+	if (!PolyGeom::check_metrics_quality(metrics, true, p_min_edge_sq, p_min_alt_sq, false, p_min_sin_sq_q30)) {
 		return false;
 	}
-	nx /= len;
-	ny /= len;
-	nz /= len;
-	for (u32 i = 3; i < m; ++i) {
-		const FPoint3 &p = p_verts[p_poly[i].vert];
-		const freal dist = std::abs(nx * (p.x - p0.x) + ny * (p.y - p0.y) + nz * (p.z - p0.z));
-		if (dist > p_max_y_deviation) {
-			return false;
-		}
-	}
-	return true;
+	return PolyGeom::is_poly_coplanar_y(p_verts.ptr(), idx_ptr, p_poly.size(), p_max_y_deviation);
 }
 
-bool PostProcess::_is_poly_valid_strict(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts,
-		freal p_max_y_deviation, freal p_min_edge_len, freal p_min_altitude, freal p_min_sin_angle) const {
-	bool dup = false;
-	freal newell_sq = 0, area2 = 0, min_edge = 0, alt = 0, min_sin = 0;
-	_calc_poly_metrics_xz(p_poly, p_verts, dup, newell_sq, area2, min_edge, alt, min_sin);
-	if (dup || area2 <= static_cast<freal>(1e-7) || min_edge < p_min_edge_len ||
-			alt < p_min_altitude || min_sin <= p_min_sin_angle) {
-		return false;
-	}
-	return _is_poly_coplanar_y(p_poly, p_verts, p_max_y_deviation);
-}
-
-bool PostProcess::_diagonal_preserves_quality_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts,
-		u32 p_i, u32 p_j, freal p_min_edge_len, freal p_min_altitude, freal p_min_sin_angle) const {
+bool PostProcess::_diagonal_preserves_quality_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<IPoint3> &p_verts,
+		u32 p_i, u32 p_j, u64 p_min_edge_sq, u64 p_min_alt_sq, u32 p_min_sin_sq_q30) const {
 	const u32 lo = MIN(p_i, p_j);
 	const u32 hi = MAX(p_i, p_j);
 	Vector<Baker::NavPolyVert> sub1, sub2;
 	_split_poly_diagonal(p_poly, lo, hi, sub1, sub2);
 
-	bool dup = false;
-	freal n1 = 0, a1 = 0, e1 = 0, alt1 = 0, s1 = 0;
-	freal n2 = 0, a2 = 0, e2 = 0, alt2 = 0, s2 = 0;
-	_calc_poly_metrics_xz(sub1, p_verts, dup, n1, a1, e1, alt1, s1);
-	if (dup || a1 <= static_cast<freal>(1e-7) || e1 < p_min_edge_len || alt1 < p_min_altitude || s1 <= p_min_sin_angle) {
+	PolyGeom::MetricsXZ m1, m2;
+	_calc_poly_metrics_xz(sub1, p_verts, m1);
+	if (!PolyGeom::check_metrics_quality(m1, true, p_min_edge_sq, p_min_alt_sq, false, p_min_sin_sq_q30)) {
 		return false;
 	}
-	_calc_poly_metrics_xz(sub2, p_verts, dup, n2, a2, e2, alt2, s2);
-	if (dup || a2 <= static_cast<freal>(1e-7) || e2 < p_min_edge_len || alt2 < p_min_altitude || s2 <= p_min_sin_angle) {
+	_calc_poly_metrics_xz(sub2, p_verts, m2);
+	if (!PolyGeom::check_metrics_quality(m2, true, p_min_edge_sq, p_min_alt_sq, false, p_min_sin_sq_q30)) {
 		return false;
 	}
 	return true;
@@ -359,18 +287,29 @@ void PostProcess::_emit_poly(const Vector<Baker::NavPolyVert> &p_poly,
 	r_out_polys.push_back(out_poly);
 }
 
+u64 PostProcess::_make_edge_key(u32 p_a, u32 p_b) const {
+	return (static_cast<u64>(p_a) << 32) | static_cast<u64>(p_b);
+}
+
 void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
-		freal p_max_jump_height,
-		freal p_min_jump_height,
-		freal p_max_xz_dist,
-		freal p_split_margin,
-		freal p_voxel_cell_size,
-		u32 p_max_verts_per_poly) const {
+		i32 p_max_jump_height,
+		i32 p_min_jump_height,
+		i32 p_max_xz_dist,
+		i32 p_split_margin,
+		i32 p_voxel_size_units,
+		u32 p_max_verts_per_poly,
+		u32 p_min_sin_sq_q30,
+		i32 p_max_y_deviation,
+		const Math::U128 &p_min_normal_len_sq,
+		i32 p_min_edge_len,
+		i32 p_min_altitude,
+		i32 p_fallback_y_dev,
+		i32 p_min_collapse_len) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
 
-	// 1. Build directed edge set and clear any flags on internal / tile-seam edges
+	// 1. Build directed edge set and clear any flags on internal / tile-seam edges.
 	std::unordered_map<u64, u8> directed_edges;
 	directed_edges.reserve(r_mesh.poly_verts.size());
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -385,11 +324,12 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 	struct BoundaryEdge {
 		u32 poly_idx = 0;
 		u32 edge_idx = 0;
-		FPoint3 a;
-		FPoint3 b;
-		freal tx = 0, tz = 0; // Unit tangent A -> B in XZ
-		freal nx = 0, nz = 0; // Unit outward normal in XZ (CW poly => (dz, -dx))
-		freal len = 0;
+		IPoint3 a;
+		IPoint3 b;
+		i64 dx = 0, dz = 0; // Tangent A -> B in XZ
+		i64 nx = 0, nz = 0; // Outward normal in XZ (CW poly => (dz, -dx))
+		u64 len_sq = 0;
+		u64 len = 0;
 		bool is_jump_down = false;
 	};
 
@@ -407,12 +347,12 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 				continue;
 			}
 
-			const FPoint3 &A = r_mesh.vertices[u];
-			const FPoint3 &B = r_mesh.vertices[v];
-			const freal dx = B.x - A.x;
-			const freal dz = B.z - A.z;
-			const freal len = std::sqrt(dx * dx + dz * dz);
-			if (len <= static_cast<freal>(1e-6)) {
+			const IPoint3 &A = r_mesh.vertices[u];
+			const IPoint3 &B = r_mesh.vertices[v];
+			const i64 dx = static_cast<i64>(B.x) - A.x;
+			const i64 dz = static_cast<i64>(B.z) - A.z;
+			const u64 len_sq = static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz);
+			if (len_sq == 0) {
 				continue;
 			}
 
@@ -421,11 +361,12 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			be.edge_idx = k;
 			be.a = A;
 			be.b = B;
-			be.tx = dx / len;
-			be.tz = dz / len;
-			be.nx = dz / len;
-			be.nz = -dx / len;
-			be.len = len;
+			be.dx = dx;
+			be.dz = dz;
+			be.nx = dz;
+			be.nz = -dx;
+			be.len_sq = len_sq;
+			be.len = Math::isqrt64(len_sq);
 			be.is_jump_down = (r_mesh.poly_verts[idx_pos].edge_flags & Baker::EDGE_JUMP_DOWN) != 0;
 
 			const u32 be_idx = boundary_edges.size();
@@ -440,21 +381,27 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 		return;
 	}
 
-	// Copy polys into editable vectors so partial boundary overlaps can split cleanly
 	Vector<Vector<Baker::NavPolyVert>> polys;
 	_unpack_polys(r_mesh, polys);
 
-	// Track which boundary_edges belong to each polygon so splits keep remaining (poly_idx, edge_idx) valid
 	Vector<Vector<u32>> poly_bes;
 	poly_bes.resize(polys.size());
 	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
 		poly_bes[boundary_edges[bi].poly_idx].push_back(bi);
 	}
 
-	// Splits edge `edge_k` of `polys[p_idx]` at `t` in (0, 1).
-	// `polys[p_idx]` keeps the prefix [0..t] (its edge moves to `polys[p_idx].size() - 2`).
-	// A new polygon is appended holding the suffix [t..1] at edge index `0`.
-	auto split_poly_edge = [&](u32 p_idx, u32 edge_k, freal t, u32 &out_prefix_edge_k, u32 &out_suffix_poly) {
+	auto compute_split_pt = [&](u32 p_poly, u32 p_edge, u64 p_num, u64 p_den, IPoint3 &r_u, IPoint3 &r_v) -> IPoint3 {
+		const Vector<Baker::NavPolyVert> &poly = polys[p_poly];
+		r_u = r_mesh.vertices[poly[p_edge].vert];
+		r_v = r_mesh.vertices[poly[(p_edge + 1) % poly.size()].vert];
+		return IPoint3(
+				r_u.x + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(p_num), static_cast<i64>(r_v.x) - r_u.x, p_den)),
+				r_u.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(p_num), static_cast<i64>(r_v.y) - r_u.y, p_den)),
+				r_u.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(p_num), static_cast<i64>(r_v.z) - r_u.z, p_den)));
+	};
+
+	// Splits edge `edge_k` of `polys[p_idx]` at rational parameter `t_num / t_den` in (0, 1).
+	auto split_poly_edge = [&](u32 p_idx, u32 edge_k, u64 t_num, u64 t_den, u32 &out_prefix_edge_k, u32 &out_suffix_poly) {
 		const Vector<Baker::NavPolyVert> &poly = polys[p_idx];
 		const u32 m = poly.size();
 		const u32 k_next = (edge_k + 1) % m;
@@ -462,17 +409,16 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 		const u32 v = poly[k_next].vert;
 		const u8 orig_flag = poly[edge_k].edge_flags;
 
-		const FPoint3 &A = r_mesh.vertices[u];
-		const FPoint3 &B = r_mesh.vertices[v];
+		IPoint3 A, B;
+		const IPoint3 mid_pt = compute_split_pt(p_idx, edge_k, t_num, t_den, A, B);
 		const u32 mid_idx = r_mesh.vertices.size();
-		r_mesh.vertices.push_back(FPoint3{
-				A.x + t * (B.x - A.x),
-				A.y + t * (B.y - A.y),
-				A.z + t * (B.z - A.z) });
+		r_mesh.vertices.push_back(mid_pt);
 
-		// Pick the opposite vertex that yields the highest worst-case min_sin across both halves
 		u32 best_opp = (edge_k + (m + 1) / 2) % m;
-		freal best_min_sin = static_cast<freal>(-2.0);
+		bool has_best = false;
+		i64 best_worst_cross = 0;
+		u64 best_worst_l1 = 0;
+		u64 best_worst_l2 = 0;
 		Vector<Baker::NavPolyVert> best_prefix, best_suffix;
 
 		for (u32 cand = 0; cand < m; ++cand) {
@@ -486,30 +432,38 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 				cand_prefix.push_back(poly[cur]);
 				cur = (cur + 1) % m;
 			}
-			cand_prefix.push_back({ u, orig_flag }); // prefix edge (u -> mid_idx)
-			cand_prefix.push_back({ mid_idx, Baker::EDGE_NONE }); // internal chord (mid_idx -> cand)
+			cand_prefix.push_back({ u, orig_flag });
+			cand_prefix.push_back({ mid_idx, Baker::EDGE_NONE });
 
 			Vector<Baker::NavPolyVert> cand_suffix;
-			cand_suffix.push_back({ mid_idx, orig_flag }); // suffix edge (mid_idx -> v)
+			cand_suffix.push_back({ mid_idx, orig_flag });
 			cur = k_next;
 			while (cur != cand) {
 				cand_suffix.push_back(poly[cur]);
 				cur = (cur + 1) % m;
 			}
-			cand_suffix.push_back({ poly[cand].vert, Baker::EDGE_NONE }); // internal chord (cand -> mid_idx)
+			cand_suffix.push_back({ poly[cand].vert, Baker::EDGE_NONE });
 
-			bool d1 = false, d2 = false;
-			freal n1 = 0, a1 = 0, e1 = 0, alt1 = 0, s1 = 0;
-			freal n2 = 0, a2 = 0, e2 = 0, alt2 = 0, s2 = 0;
-			_calc_poly_metrics_xz(cand_prefix, r_mesh.vertices, d1, n1, a1, e1, alt1, s1);
-			_calc_poly_metrics_xz(cand_suffix, r_mesh.vertices, d2, n2, a2, e2, alt2, s2);
-			if (d1 || d2 || a1 <= static_cast<freal>(1e-7) || a2 <= static_cast<freal>(1e-7)) {
+			PolyGeom::MetricsXZ m1, m2;
+			_calc_poly_metrics_xz(cand_prefix, r_mesh.vertices, m1);
+			_calc_poly_metrics_xz(cand_suffix, r_mesh.vertices, m2);
+			if (m1.dup_vert || m2.dup_vert || m1.has_degenerate_edge || m2.has_degenerate_edge ||
+					m1.area2 <= 0 || m2.area2 <= 0) {
 				continue;
 			}
 
-			const freal worst_sin = MIN(s1, s2);
-			if (worst_sin > best_min_sin) {
-				best_min_sin = worst_sin;
+			const bool use_m1 = Math::compare_sin_turn(
+										m1.min_sin_cross, m1.min_sin_len1_sq, m1.min_sin_len2_sq,
+										m2.min_sin_cross, m2.min_sin_len1_sq, m2.min_sin_len2_sq) <= 0;
+			const i64 wc = use_m1 ? m1.min_sin_cross : m2.min_sin_cross;
+			const u64 wl1 = use_m1 ? m1.min_sin_len1_sq : m2.min_sin_len1_sq;
+			const u64 wl2 = use_m1 ? m1.min_sin_len2_sq : m2.min_sin_len2_sq;
+
+			if (!has_best || Math::compare_sin_turn(wc, wl1, wl2, best_worst_cross, best_worst_l1, best_worst_l2) > 0) {
+				has_best = true;
+				best_worst_cross = wc;
+				best_worst_l1 = wl1;
+				best_worst_l2 = wl2;
 				best_opp = cand;
 				best_prefix = cand_prefix;
 				best_suffix = cand_suffix;
@@ -539,7 +493,6 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 		out_suffix_poly = polys.size();
 		polys.push_back(best_suffix);
 
-		// Remap any remaining boundary edges on p_idx to their new (poly_idx, edge_idx)
 		Vector<u32> new_prefix_bes;
 		Vector<u32> new_suffix_bes;
 		const Vector<u32> &old_bes = poly_bes[p_idx];
@@ -587,20 +540,24 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 	};
 
 	struct Interval {
-		freal s0 = 0;
-		freal s1 = 0;
+		u64 d0 = 0;
+		u64 d1 = 0;
 		bool operator<(const Interval &o) const {
-			return s0 < o.s0;
+			return d0 < o.d0;
 		}
 	};
 
-	const freal min_back_dist = -p_voxel_cell_size;
-	const freal min_jump_edge_len = MAX(p_voxel_cell_size, static_cast<freal>(0.05));
+	const i64 min_back_dist = -static_cast<i64>(p_voxel_size_units);
+	const u64 min_jump_edge_len = static_cast<u64>(MAX(p_voxel_size_units, 1));
+	const u64 min_jump_edge_len_sq = min_jump_edge_len * min_jump_edge_len;
 	Vector<Interval> intervals;
 
 	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
 		const BoundaryEdge &L = boundary_edges[bi];
 		intervals.clear();
+
+		const i64 max_band = static_cast<i64>(p_max_xz_dist) * static_cast<i64>(L.len);
+		const i64 min_band = min_back_dist * static_cast<i64>(L.len);
 
 		for (u32 ji = 0; ji < jump_down_indices.size(); ++ji) {
 			const u32 uj = jump_down_indices[ji];
@@ -609,125 +566,167 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			}
 			const BoundaryEdge &U = boundary_edges[uj];
 
-			// 1. Facing check: outward normals point roughly opposite
-			if ((L.nx * U.nx + L.nz * U.nz) >= static_cast<freal>(-0.3)) {
+			// 1. Facing check: outward normals point roughly opposite (dot / (|nL|*|nU|) < -0.3).
+			const i64 ndot = L.nx * U.nx + L.nz * U.nz;
+			if (ndot >= 0) {
+				continue;
+			}
+			const u64 abs_ndot = Math::uabs64(ndot);
+			if (Math::mul_cmp_u128(
+						Math::U128::mul_u64(abs_ndot, abs_ndot), Math::U128::from_u64(100),
+						Math::U128::mul_u64(L.len_sq, U.len_sq), Math::U128::from_u64(9)) <= 0) {
 				continue;
 			}
 
-			// 2. Clip U (C -> D) to the signed-distance band [min_back_dist, p_max_xz_dist] in front of L
-			const freal dC = (U.a.x - L.a.x) * L.nx + (U.a.z - L.a.z) * L.nz;
-			const freal dD = (U.b.x - L.a.x) * L.nx + (U.b.z - L.a.z) * L.nz;
-			freal t0 = 0, t1 = 1;
+			// 2. Clip U (C -> D) to signed-distance band [min_band, max_band] in front of L (in Q30).
+			const i64 dC = (static_cast<i64>(U.a.x) - L.a.x) * L.nx + (static_cast<i64>(U.a.z) - L.a.z) * L.nz;
+			const i64 dD = (static_cast<i64>(U.b.x) - L.a.x) * L.nx + (static_cast<i64>(U.b.z) - L.a.z) * L.nz;
+			i64 t0_q30 = 0;
+			i64 t1_q30 = static_cast<i64>(Math::NP_Q30_ONE);
 
-			auto clip_band = [&](freal d0, freal d1, freal bound, bool keep_less) -> bool {
+			auto clip_band = [&](i64 d0, i64 d1, i64 bound, bool keep_less) -> bool {
 				const bool in0 = keep_less ? (d0 <= bound) : (d0 >= bound);
 				const bool in1 = keep_less ? (d1 <= bound) : (d1 >= bound);
 				if (!in0 && !in1) {
 					return false;
 				}
 				if (in0 != in1) {
-					const freal t = (bound - d0) / (d1 - d0);
+					i64 den = d1 - d0;
+					i64 num = bound - d0;
+					if (den < 0) {
+						den = -den;
+						num = -num;
+					}
+					const Math::U128 num_q30 = Math::U128::mul_u64(Math::uabs64(num), Math::NP_Q30_ONE);
+					const i64 t = static_cast<i64>(_div_u128_u64(num_q30 + Math::U128::from_u64(static_cast<u64>(den) >> 1), static_cast<u64>(den)));
 					if (in0) {
-						t1 = MIN(t1, t);
+						t1_q30 = MIN(t1_q30, t);
 					} else {
-						t0 = MAX(t0, t);
+						t0_q30 = MAX(t0_q30, t);
 					}
 				}
-				return t0 <= t1;
+				return t0_q30 <= t1_q30;
 			};
 
-			if (!clip_band(dC, dD, p_max_xz_dist, true) || !clip_band(dC, dD, min_back_dist, false)) {
+			if (!clip_band(dC, dD, max_band, true) || !clip_band(dC, dD, min_band, false)) {
 				continue;
 			}
 
-			// 3. Project clipped U segment onto L's tangent [0, 1]
-			const FPoint3 C_clip{
-				U.a.x + t0 * (U.b.x - U.a.x),
-				U.a.y + t0 * (U.b.y - U.a.y),
-				U.a.z + t0 * (U.b.z - U.a.z)
-			};
-			const FPoint3 D_clip{
-				U.a.x + t1 * (U.b.x - U.a.x),
-				U.a.y + t1 * (U.b.y - U.a.y),
-				U.a.z + t1 * (U.b.z - U.a.z)
-			};
+			// 3. Project clipped U segment onto L's tangent [0, L.len_sq].
+			const i64 u_dx = static_cast<i64>(U.b.x) - U.a.x;
+			const i64 u_dy = static_cast<i64>(U.b.y) - U.a.y;
+			const i64 u_dz = static_cast<i64>(U.b.z) - U.a.z;
 
-			const freal sC = ((C_clip.x - L.a.x) * L.tx + (C_clip.z - L.a.z) * L.tz) / L.len;
-			const freal sD = ((D_clip.x - L.a.x) * L.tx + (D_clip.z - L.a.z) * L.tz) / L.len;
-			const freal s0 = MAX(static_cast<freal>(0), MIN(sC, sD));
-			const freal s1 = MIN(static_cast<freal>(1), MAX(sC, sD));
-			if ((s1 - s0) * L.len < min_jump_edge_len) {
+			const IPoint3 C_clip(
+					U.a.x + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dx, Math::NP_Q30_ONE)),
+					U.a.y + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dy, Math::NP_Q30_ONE)),
+					U.a.z + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dz, Math::NP_Q30_ONE)));
+			const IPoint3 D_clip(
+					U.a.x + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dx, Math::NP_Q30_ONE)),
+					U.a.y + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dy, Math::NP_Q30_ONE)),
+					U.a.z + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dz, Math::NP_Q30_ONE)));
+
+			const i64 dotC = (static_cast<i64>(C_clip.x) - L.a.x) * L.dx + (static_cast<i64>(C_clip.z) - L.a.z) * L.dz;
+			const i64 dotD = (static_cast<i64>(D_clip.x) - L.a.x) * L.dx + (static_cast<i64>(D_clip.z) - L.a.z) * L.dz;
+
+			const i64 raw0 = MIN(dotC, dotD);
+			const i64 raw1 = MAX(dotC, dotD);
+			if (raw1 <= 0 || raw0 >= static_cast<i64>(L.len_sq)) {
+				continue;
+			}
+			const u64 d0 = static_cast<u64>(MAX(static_cast<i64>(0), raw0));
+			const u64 d1 = static_cast<u64>(MIN(static_cast<i64>(L.len_sq), raw1));
+			if (d1 <= d0) {
+				continue;
+			}
+			const u64 span_d = d1 - d0;
+			if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
 				continue;
 			}
 
-			// 4. Height check at the overlapping midpoint
-			const freal s_mid = static_cast<freal>(0.5) * (s0 + s1);
-			const freal yL = L.a.y + s_mid * (L.b.y - L.a.y);
-			const freal yU = static_cast<freal>(0.5) * (C_clip.y + D_clip.y);
-			const freal dy = yU - yL;
+			// 4. Height check at the overlapping midpoint.
+			const u64 d_mid = d0 + (span_d >> 1);
+			const i64 yL = static_cast<i64>(L.a.y) + _round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq);
+			const i64 yU = _round_div_i64(static_cast<i64>(C_clip.y) + D_clip.y, 2);
+			const i64 dy = yU - yL;
 			if (dy <= p_min_jump_height || dy > p_max_jump_height) {
 				continue;
 			}
 
-			intervals.push_back({ s0, s1 });
+			intervals.push_back({ d0, d1 });
 		}
 
 		if (intervals.is_empty()) {
 			continue;
 		}
 
-		// Merge overlapping/adjacent intervals on L
 		intervals.sort();
-		const freal merge_gap_s = p_split_margin / L.len;
+		const u64 merge_gap_d = static_cast<u64>(MAX(0, p_split_margin)) * L.len;
 		Vector<Interval> merged;
 		merged.push_back(intervals[0]);
 		for (u32 i = 1; i < intervals.size(); ++i) {
 			Interval &back = merged[merged.size() - 1];
-			if (intervals[i].s0 <= back.s1 + merge_gap_s) {
-				back.s1 = MAX(back.s1, intervals[i].s1);
+			if (intervals[i].d0 <= back.d1 + merge_gap_d) {
+				back.d1 = MAX(back.d1, intervals[i].d1);
 			} else {
 				merged.push_back(intervals[i]);
 			}
 		}
 
-		// Apply splits from highest s1 down to lowest s0 so prefix tracking stays exact
+		// Apply splits from highest d1 down to lowest d0 so prefix tracking stays exact.
 		u32 cur_poly = L.poly_idx;
 		u32 cur_edge = L.edge_idx;
-		freal scale = 1.0;
+		u64 scale_d = L.len_sq;
 
 		for (u32 mi = merged.size(); mi > 0; --mi) {
-			freal s0 = merged[mi - 1].s0;
-			freal s1 = merged[mi - 1].s1;
+			u64 d0 = merged[mi - 1].d0;
+			u64 d1 = merged[mi - 1].d1;
 
-			if (s0 <= merge_gap_s) {
-				s0 = 0;
+			if (d0 <= merge_gap_d) {
+				d0 = 0;
 			}
-			if (s1 >= scale - merge_gap_s) {
-				s1 = scale;
+			if (d1 + merge_gap_d >= scale_d) {
+				d1 = scale_d;
 			}
-			if ((s1 - s0) * L.len < min_jump_edge_len) {
+			if (d1 <= d0) {
+				continue;
+			}
+			const u64 span_d = d1 - d0;
+			if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
 				continue;
 			}
 
 			u32 jump_poly = cur_poly;
 			u32 jump_edge = cur_edge;
 
-			if (s1 < scale) {
-				const freal t1 = s1 / scale;
-				u32 dummy_suffix = 0;
-				split_poly_edge(cur_poly, cur_edge, t1, cur_edge, dummy_suffix);
-				scale = s1;
+			if (d1 < scale_d) {
+				IPoint3 ea, eb;
+				const IPoint3 mid1 = compute_split_pt(cur_poly, cur_edge, d1, scale_d, ea, eb);
+				if (mid1.x == ea.x && mid1.z == ea.z) {
+					continue;
+				}
+				if (!(mid1.x == eb.x && mid1.z == eb.z)) {
+					u32 dummy_suffix = 0;
+					split_poly_edge(cur_poly, cur_edge, d1, scale_d, cur_edge, dummy_suffix);
+					scale_d = d1;
+				}
 				jump_poly = cur_poly;
 				jump_edge = cur_edge;
 			}
 
-			if (s0 > static_cast<freal>(0)) {
-				const freal t0 = s0 / scale;
-				u32 suffix_poly = 0;
-				split_poly_edge(cur_poly, cur_edge, t0, cur_edge, suffix_poly);
-				scale = s0;
-				jump_poly = suffix_poly;
-				jump_edge = 0;
+			if (d0 > 0) {
+				IPoint3 ea, eb;
+				const IPoint3 mid0 = compute_split_pt(cur_poly, cur_edge, d0, scale_d, ea, eb);
+				if (mid0.x == eb.x && mid0.z == eb.z) {
+					continue;
+				}
+				if (!(mid0.x == ea.x && mid0.z == ea.z)) {
+					u32 suffix_poly = 0;
+					split_poly_edge(cur_poly, cur_edge, d0, scale_d, cur_edge, suffix_poly);
+					scale_d = d0;
+					jump_poly = suffix_poly;
+					jump_edge = 0;
+				}
 			}
 
 			polys[jump_poly][jump_edge].edge_flags |= Baker::EDGE_JUMP_UP;
@@ -736,44 +735,46 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 
 	_pack_polys(polys, r_mesh);
 
-	enforce_strict_convexity(r_mesh);
+	enforce_strict_convexity(r_mesh, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 	if (p_max_verts_per_poly >= 3) {
-		cap_poly_vertices(r_mesh, p_max_verts_per_poly);
+		cap_poly_vertices(r_mesh, p_max_verts_per_poly, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 	}
-	clean_small_polys(r_mesh, p_max_verts_per_poly);
+	clean_small_polys(r_mesh, p_max_verts_per_poly, p_min_normal_len_sq, p_max_y_deviation,
+			p_min_sin_sq_q30, p_min_edge_len, p_min_altitude, p_fallback_y_dev, p_min_collapse_len);
 	if (p_max_verts_per_poly >= 3) {
-		cap_poly_vertices(r_mesh, p_max_verts_per_poly);
+		cap_poly_vertices(r_mesh, p_max_verts_per_poly, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 	}
 }
 
 void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly,
-		freal p_min_normal_len_sq, freal p_max_y_deviation, freal p_min_sin_angle,
-		freal p_min_edge_len, freal p_min_altitude) const {
+		const Math::U128 &p_min_normal_len_sq, i32 p_max_y_deviation, u32 p_min_sin_sq_q30,
+		i32 p_min_edge_len, i32 p_min_altitude, i32 p_fallback_y_dev, i32 p_min_collapse_len) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
 
+	const u64 min_edge_sq = static_cast<u64>(MAX(1, p_min_edge_len)) * static_cast<u64>(MAX(1, p_min_edge_len));
+	const u64 min_alt_sq = static_cast<u64>(MAX(1, p_min_altitude)) * static_cast<u64>(MAX(1, p_min_altitude));
+
 	auto needs_cleanup = [&](const Vector<Baker::NavPolyVert> &poly) -> bool {
-		bool dup = false;
-		freal newell_sq = 0, area2 = 0, min_edge = 0, alt = 0, min_sin = 0;
-		_calc_poly_metrics_xz(poly, r_mesh.vertices, dup, newell_sq, area2, min_edge, alt, min_sin);
-		return dup || newell_sq <= p_min_normal_len_sq || area2 <= static_cast<freal>(1e-7) ||
-				min_edge < p_min_edge_len || alt < p_min_altitude || min_sin <= p_min_sin_angle;
+		PolyGeom::MetricsXZ m;
+		_calc_poly_metrics_xz(poly, r_mesh.vertices, m);
+		return !PolyGeom::check_metrics_quality(m, true, min_edge_sq, min_alt_sq, false, p_min_sin_sq_q30, p_min_normal_len_sq);
 	};
 
 	Vector<Vector<Baker::NavPolyVert>> polys;
 	_unpack_polys(r_mesh, polys);
 
-	const freal pass_y_devs[2] = {
-		p_max_y_deviation,
-		MAX(p_max_y_deviation * static_cast<freal>(2.0), static_cast<freal>(0.05))
-	};
-	const u32 num_passes = (pass_y_devs[1] > pass_y_devs[0]) ? 2 : 1;
-	const freal max_collapse_len = MAX(p_min_edge_len * static_cast<freal>(5.0), static_cast<freal>(0.01));
-	const freal max_collapse_len_sq = max_collapse_len * max_collapse_len;
+	const i32 pass1_y = MAX(1, p_max_y_deviation);
+	const i32 pass2_y = MAX(pass1_y * 2, p_fallback_y_dev);
+	const i32 pass_y_devs[2] = { pass1_y, pass2_y };
+	const u32 num_passes = (pass2_y > pass1_y) ? 2 : 1;
+
+	const u64 max_collapse_len = static_cast<u64>(MAX(MAX(1, p_min_edge_len) * 5, MAX(1, p_min_collapse_len)));
+	const u64 max_collapse_len_sq = max_collapse_len * max_collapse_len;
 
 	for (u32 pass = 0; pass < num_passes; ++pass) {
-		const freal curr_y_dev = pass_y_devs[pass];
+		const u64 curr_y_dev = static_cast<u64>(pass_y_devs[pass]);
 		bool changed = true;
 
 		while (changed) {
@@ -785,8 +786,9 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 				}
 				const Vector<Baker::NavPolyVert> &pa = polys[i];
 
-				// 1. Direct convex merge into an adjacent neighbor (0 gaps)
-				freal best_len_sq = -1.0;
+				// 1. Direct convex merge into an adjacent neighbor (0 gaps).
+				bool found_merge = false;
+				u64 best_len_sq = 0;
 				u32 best_j = UINT32_MAX;
 				u32 best_ea = 0, best_eb = 0;
 
@@ -804,10 +806,8 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						const u32 v = pa[(ea + 1) % pa.size()].vert;
 						for (u32 eb = 0; eb < pb.size(); ++eb) {
 							if (pb[eb].vert == v && pb[(eb + 1) % pb.size()].vert == u) {
-								const FPoint3 &pu = r_mesh.vertices[u];
-								const FPoint3 &pv = r_mesh.vertices[v];
-								const freal len_sq = (pv.x - pu.x) * (pv.x - pu.x) + (pv.z - pu.z) * (pv.z - pu.z);
-								if (len_sq > best_len_sq) {
+								const u64 len_sq = IPoint3::dist_sq_xz(r_mesh.vertices[u], r_mesh.vertices[v]);
+								if (!found_merge || len_sq > best_len_sq) {
 									Vector<Baker::NavPolyVert> merged;
 									for (u32 k = 1; k < pa.size(); ++k) {
 										merged.push_back(pa[(ea + k) % pa.size()]);
@@ -816,7 +816,8 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 										merged.push_back(pb[(eb + k) % pb.size()]);
 									}
 									if (_is_poly_valid_strict(merged, r_mesh.vertices, curr_y_dev,
-												p_min_edge_len, p_min_altitude, p_min_sin_angle)) {
+												min_edge_sq, min_alt_sq, p_min_sin_sq_q30)) {
+										found_merge = true;
 										best_len_sq = len_sq;
 										best_j = j;
 										best_ea = ea;
@@ -828,7 +829,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					}
 				}
 
-				if (best_j != UINT32_MAX) {
+				if (found_merge && best_j != UINT32_MAX) {
 					const Vector<Baker::NavPolyVert> &pb = polys[best_j];
 					Vector<Baker::NavPolyVert> merged;
 					for (u32 k = 1; k < pa.size(); ++k) {
@@ -843,7 +844,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					break;
 				}
 
-				// 2. 2-to-2 Edge Flip with an adjacent triangle (0 gaps; fixes obtuse slivers)
+				// 2. 2-to-2 Edge Flip with an adjacent triangle (0 gaps; fixes obtuse slivers).
 				if (pa.size() == 3) {
 					bool flipped = false;
 					for (u32 ea = 0; ea < 3 && !flipped; ++ea) {
@@ -869,7 +870,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 								const u8 flag_dv = pb[(eb + 2) % 3].edge_flags;
 								const u8 flag_ud = pb[(eb + 1) % 3].edge_flags;
 
-								Vector<Baker::NavPolyVert> new_a, new_b, quad;
+								Vector<Baker::NavPolyVert> new_a, new_b;
 								new_a.push_back({ a, flag_au });
 								new_a.push_back({ u, flag_ud });
 								new_a.push_back({ d, Baker::EDGE_NONE });
@@ -878,14 +879,10 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 								new_b.push_back({ v, flag_va });
 								new_b.push_back({ a, Baker::EDGE_NONE });
 
-								quad.push_back({ a, 0 });
-								quad.push_back({ u, 0 });
-								quad.push_back({ d, 0 });
-								quad.push_back({ v, 0 });
-
-								if (_is_poly_coplanar_y(quad, r_mesh.vertices, curr_y_dev) &&
-										_is_poly_valid_strict(new_a, r_mesh.vertices, curr_y_dev, p_min_edge_len, p_min_altitude, p_min_sin_angle) &&
-										_is_poly_valid_strict(new_b, r_mesh.vertices, curr_y_dev, p_min_edge_len, p_min_altitude, p_min_sin_angle)) {
+								const u32 quad_idx[4] = { a, u, d, v };
+								if (PolyGeom::is_poly_coplanar_y(r_mesh.vertices.ptr(), quad_idx, 4, curr_y_dev) &&
+										_is_poly_valid_strict(new_a, r_mesh.vertices, curr_y_dev, min_edge_sq, min_alt_sq, p_min_sin_sq_q30) &&
+										_is_poly_valid_strict(new_b, r_mesh.vertices, curr_y_dev, min_edge_sq, min_alt_sq, p_min_sin_sq_q30)) {
 									polys[i] = new_a;
 									polys[j] = new_b;
 									flipped = true;
@@ -903,18 +900,17 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					}
 				}
 
-				// 3. Constrained Short-Edge Collapse (0 gaps; fixes T-junction / split slivers)
+				// 3. Constrained Short-Edge Collapse (0 gaps; fixes T-junction / split slivers).
 				bool collapsed = false;
 				for (u32 ea = 0; ea < pa.size() && !collapsed; ++ea) {
 					const u32 u = pa[ea].vert;
 					const u32 v = pa[(ea + 1) % pa.size()].vert;
-					const FPoint3 &pu = r_mesh.vertices[u];
-					const FPoint3 &pv = r_mesh.vertices[v];
-					const freal dx = pv.x - pu.x, dz = pv.z - pu.z;
-					if (dx * dx + dz * dz > max_collapse_len_sq) {
+					const IPoint3 &pu = r_mesh.vertices[u];
+					const IPoint3 &pv = r_mesh.vertices[v];
+					if (IPoint3::dist_sq_xz(pu, pv) > max_collapse_len_sq) {
 						continue;
 					}
-					if (std::abs(pv.y - pu.y) > curr_y_dev) {
+					if (Math::uabs64(static_cast<i64>(pv.y) - pu.y) > curr_y_dev) {
 						continue;
 					}
 
@@ -958,22 +954,21 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 
 							if (sim.size() >= 3) {
 								const bool orig_valid = _is_poly_valid_strict(orig, r_mesh.vertices, curr_y_dev,
-										p_min_edge_len, p_min_altitude, p_min_sin_angle);
+										min_edge_sq, min_alt_sq, p_min_sin_sq_q30);
 								const bool sim_valid = _is_poly_valid_strict(sim, r_mesh.vertices, curr_y_dev,
-										p_min_edge_len, p_min_altitude, p_min_sin_angle);
+										min_edge_sq, min_alt_sq, p_min_sin_sq_q30);
 								if (orig_valid && !sim_valid) {
 									ok = false;
 									break;
 								}
 								if (!sim_valid) {
-									bool d1 = false, d2 = false;
-									freal n1 = 0, a1 = 0, e1 = 0, alt1 = 0, s1 = 0;
-									freal n2 = 0, a2 = 0, e2 = 0, alt2 = 0, s2 = 0;
-									_calc_poly_metrics_xz(orig, r_mesh.vertices, d1, n1, a1, e1, alt1, s1);
-									_calc_poly_metrics_xz(sim, r_mesh.vertices, d2, n2, a2, e2, alt2, s2);
-									if (d2 || a2 <= static_cast<freal>(1e-7) ||
+									PolyGeom::MetricsXZ m1, m2;
+									_calc_poly_metrics_xz(orig, r_mesh.vertices, m1);
+									_calc_poly_metrics_xz(sim, r_mesh.vertices, m2);
+									if (m2.dup_vert || m2.has_degenerate_edge || m2.area2 <= 0 ||
 											!_is_poly_coplanar_y(sim, r_mesh.vertices, curr_y_dev) ||
-											s2 <= s1) {
+											Math::compare_sin_turn(m2.min_sin_cross, m2.min_sin_len1_sq, m2.min_sin_len2_sq,
+													m1.min_sin_cross, m1.min_sin_len1_sq, m1.min_sin_len2_sq) <= 0) {
 										ok = false;
 										break;
 									}
@@ -1009,16 +1004,21 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	_pack_polys(polys, r_mesh);
 }
 
-void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_min_sin_angle,
-		freal p_min_edge_len, freal p_min_altitude) const {
+void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, u32 p_min_sin_sq_q30,
+		i32 p_min_edge_len, i32 p_min_altitude) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
+
+	const u64 min_edge_sq = static_cast<u64>(MAX(1, p_min_edge_len)) * static_cast<u64>(MAX(1, p_min_edge_len));
+	const u64 min_alt_sq = static_cast<u64>(MAX(1, p_min_altitude)) * static_cast<u64>(MAX(1, p_min_altitude));
 
 	Vector<Baker::NavPolyVert> new_poly_verts;
 	Vector<Baker::NavPoly> new_polys;
 	Vector<Vector<Baker::NavPolyVert>> pending;
 	Vector<bool> is_bad;
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
 
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = r_mesh.polys[p];
@@ -1044,13 +1044,13 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				continue;
 			}
 
-			freal area2 = 0;
+			i64 area2 = 0;
 			for (u32 k = 0; k < m; ++k) {
-				const FPoint3 &a = r_mesh.vertices[curr[k].vert];
-				const FPoint3 &b = r_mesh.vertices[curr[(k + 1) % m].vert];
-				area2 += (a.x * b.z - b.x * a.z);
+				const IPoint3 &a = r_mesh.vertices[curr[k].vert];
+				const IPoint3 &b = r_mesh.vertices[curr[(k + 1) % m].vert];
+				area2 += static_cast<i64>(a.x) * b.z - static_cast<i64>(b.x) * a.z;
 			}
-			if (std::abs(area2) <= static_cast<freal>(1e-8)) {
+			if (area2 == 0) {
 				continue;
 			}
 
@@ -1059,33 +1059,19 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				continue;
 			}
 
-			const freal sign = (area2 > 0) ? static_cast<freal>(1.0) : static_cast<freal>(-1.0);
+			const i64 sign = (area2 > 0) ? 1 : -1;
 
-			// Flag vertices that are collinear or reflex in XZ
 			is_bad.resize(m);
 			bool any_bad = false;
 			for (u32 i = 0; i < m; ++i) {
-				const FPoint3 &a = r_mesh.vertices[curr[(i + m - 1) % m].vert];
-				const FPoint3 &b = r_mesh.vertices[curr[i].vert];
-				const FPoint3 &c = r_mesh.vertices[curr[(i + 1) % m].vert];
+				const IPoint3 &a = r_mesh.vertices[curr[(i + m - 1) % m].vert];
+				const IPoint3 &b = r_mesh.vertices[curr[i].vert];
+				const IPoint3 &c = r_mesh.vertices[curr[(i + 1) % m].vert];
 
-				const freal abx = b.x - a.x;
-				const freal abz = b.z - a.z;
-				const freal bcx = c.x - b.x;
-				const freal bcz = c.z - b.z;
-				const freal len_ab = std::sqrt(abx * abx + abz * abz);
-				const freal len_bc = std::sqrt(bcx * bcx + bcz * bcz);
-
-				bool bad = false;
-				if (len_ab <= static_cast<freal>(1e-6) || len_bc <= static_cast<freal>(1e-6)) {
-					bad = true;
-				} else {
-					const freal sin_turn = ((abx * bcz - abz * bcx) * sign) / (len_ab * len_bc);
-					if (sin_turn <= p_min_sin_angle) {
-						bad = true;
-					}
-				}
-
+				const u64 lab_sq = IPoint3::dist_sq_xz(a, b);
+				const u64 lbc_sq = IPoint3::dist_sq_xz(b, c);
+				const i64 cross = IPoint3::cross_xz(a, b, c) * sign;
+				const bool bad = !Math::sin_turn_greater_than(cross, lab_sq, lbc_sq, false, p_min_sin_sq_q30);
 				is_bad[i] = bad;
 				if (bad) {
 					any_bad = true;
@@ -1097,13 +1083,12 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 				continue;
 			}
 
-			// Find best valid split diagonal starting at a bad vertex.
-			// Tier 1: preserves quality metrics on both halves; prefer fixing two bad verts at once, then shortest diagonal.
+			const u32 *idx_ptr = _poly_vert_indices(curr, stack_idx, heap_idx);
 			u32 best_i = UINT32_MAX;
 			u32 best_j = UINT32_MAX;
 			bool best_tier1 = false;
 			bool best_both_bad = false;
-			freal best_len_sq = FLT_MAX;
+			u64 best_len_sq = UINT64_MAX;
 
 			for (u32 i = 0; i < m; ++i) {
 				if (!is_bad[i]) {
@@ -1118,7 +1103,7 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 					}
 
 					const bool tier1 = _diagonal_preserves_quality_xz(curr, r_mesh.vertices, i, j,
-							p_min_edge_len, p_min_altitude, p_min_sin_angle);
+							min_edge_sq, min_alt_sq, p_min_sin_sq_q30);
 					if (best_tier1 && !tier1) {
 						continue;
 					}
@@ -1128,17 +1113,12 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 						continue;
 					}
 
-					const FPoint3 &a = r_mesh.vertices[curr[i].vert];
-					const FPoint3 &b = r_mesh.vertices[curr[j].vert];
-					const freal dx = b.x - a.x;
-					const freal dz = b.z - a.z;
-					const freal len_sq = dx * dx + dz * dz;
-
+					const u64 len_sq = IPoint3::dist_sq_xz(r_mesh.vertices[curr[i].vert], r_mesh.vertices[curr[j].vert]);
 					if (tier1 == best_tier1 && both_bad == best_both_bad && len_sq >= best_len_sq) {
 						continue;
 					}
 
-					if (_is_diagonal_valid_xz(curr, r_mesh.vertices, sign, i, j)) {
+					if (PolyGeom::is_diagonal_valid_xz(r_mesh.vertices.ptr(), idx_ptr, m, sign, i, j)) {
 						best_i = i;
 						best_j = j;
 						best_tier1 = tier1;
@@ -1149,7 +1129,6 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 			}
 
 			if (best_i == UINT32_MAX) {
-				// No valid internal diagonal (only possible on near-degenerate slivers); emit as-is
 				_emit_poly(curr, new_poly_verts, new_polys);
 				continue;
 			}
@@ -1175,105 +1154,12 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, freal p_m
 	r_mesh.polys = new_polys;
 }
 
-u64 PostProcess::_make_edge_key(u32 p_a, u32 p_b) const {
-	return (static_cast<u64>(p_a) << 32) | static_cast<u64>(p_b);
-}
-
-freal PostProcess::_cross_xz(const FPoint3 &p_a, const FPoint3 &p_b, const FPoint3 &p_c) const {
-	return (p_b.x - p_a.x) * (p_c.z - p_a.z) - (p_b.z - p_a.z) * (p_c.x - p_a.x);
-}
-
-bool PostProcess::_segments_intersect_xz(const FPoint3 &p_a, const FPoint3 &p_b, const FPoint3 &p_c, const FPoint3 &p_d) const {
-	const freal eps = static_cast<freal>(1e-6);
-	if (MAX(p_a.x, p_b.x) < MIN(p_c.x, p_d.x) - eps || MIN(p_a.x, p_b.x) > MAX(p_c.x, p_d.x) + eps ||
-			MAX(p_a.z, p_b.z) < MIN(p_c.z, p_d.z) - eps || MIN(p_a.z, p_b.z) > MAX(p_c.z, p_d.z) + eps) {
-		return false;
-	}
-
-	const freal d1 = _cross_xz(p_a, p_b, p_c);
-	const freal d2 = _cross_xz(p_a, p_b, p_d);
-	const freal d3 = _cross_xz(p_c, p_d, p_a);
-	const freal d4 = _cross_xz(p_c, p_d, p_b);
-
-	const bool straddle_ab = (d1 >= 0 && d2 <= 0) || (d1 <= 0 && d2 >= 0);
-	const bool straddle_cd = (d3 >= 0 && d4 <= 0) || (d3 <= 0 && d4 >= 0);
-	return straddle_ab && straddle_cd;
-}
-
-bool PostProcess::_in_cone_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const {
-	const u32 m = p_poly.size();
-	const FPoint3 &prev = p_verts[p_poly[(p_i + m - 1) % m].vert];
-	const FPoint3 &curr = p_verts[p_poly[p_i].vert];
-	const FPoint3 &next = p_verts[p_poly[(p_i + 1) % m].vert];
-	const FPoint3 &target = p_verts[p_poly[p_j].vert];
-
-	const freal eps = static_cast<freal>(1e-8);
-
-	// Convex or 180-deg collinear vertex
-	if (_cross_xz(prev, curr, next) * p_sign >= -eps) {
-		return (_cross_xz(curr, next, target) * p_sign > eps) &&
-				(_cross_xz(prev, curr, target) * p_sign > eps);
-	}
-
-	// Reflex (concave) vertex
-	return !((_cross_xz(curr, prev, target) * p_sign >= -eps) &&
-			(_cross_xz(next, curr, target) * p_sign >= -eps));
-}
-
-freal PostProcess::_subpoly_area2_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, u32 p_start_idx, u32 p_end_idx) const {
-	const u32 m = p_poly.size();
-	freal area2 = 0;
-	u32 curr = p_start_idx;
-	while (curr != p_end_idx) {
-		const u32 next = (curr + 1) % m;
-		const FPoint3 &a = p_verts[p_poly[curr].vert];
-		const FPoint3 &b = p_verts[p_poly[next].vert];
-		area2 += (a.x * b.z - b.x * a.z);
-		curr = next;
-	}
-	const FPoint3 &a = p_verts[p_poly[p_end_idx].vert];
-	const FPoint3 &b = p_verts[p_poly[p_start_idx].vert];
-	area2 += (a.x * b.z - b.x * a.z);
-	return area2;
-}
-
-bool PostProcess::_is_diagonal_valid_xz(const Vector<Baker::NavPolyVert> &p_poly, const Vector<FPoint3> &p_verts, freal p_sign, u32 p_i, u32 p_j) const {
-	const u32 m = p_poly.size();
-
-	// 1. Diagonal must enter the interior at both endpoints
-	if (!_in_cone_xz(p_poly, p_verts, p_sign, p_i, p_j) || !_in_cone_xz(p_poly, p_verts, p_sign, p_j, p_i)) {
-		return false;
-	}
-
-	// 2. Both resulting sub-polygons must have non-degenerate area (prevents collinear slivers)
-	const freal min_area2 = static_cast<freal>(1e-7);
-	if (_subpoly_area2_xz(p_poly, p_verts, p_i, p_j) * p_sign <= min_area2 ||
-			_subpoly_area2_xz(p_poly, p_verts, p_j, p_i) * p_sign <= min_area2) {
-		return false;
-	}
-
-	// 3. Diagonal must not cross or touch any non-adjacent polygon edge
-	const FPoint3 &a = p_verts[p_poly[p_i].vert];
-	const FPoint3 &b = p_verts[p_poly[p_j].vert];
-	for (u32 k = 0; k < m; ++k) {
-		const u32 k_next = (k + 1) % m;
-		if (k == p_i || k_next == p_i || k == p_j || k_next == p_j) {
-			continue;
-		}
-		if (_segments_intersect_xz(a, b, p_verts[p_poly[k].vert], p_verts[p_poly[k_next].vert])) {
-			return false;
-		}
-	}
-
-	return true;
-}
-
-void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps, freal p_y_eps) const {
+void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i32 p_y_eps) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
 
-	// 1. Collect all directed edges across the entire mesh
+	// 1. Collect all directed edges across the entire mesh.
 	std::unordered_map<u64, u8> directed_edges;
 	directed_edges.reserve(r_mesh.poly_verts.size());
 
@@ -1286,7 +1172,7 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 		}
 	}
 
-	// 2. Collect unique vertices belonging to unmatched edges (outer borders & T-junction seams)
+	// 2. Collect unique vertices belonging to unmatched edges (outer borders & T-junction seams).
 	Vector<bool> is_open_vert;
 	is_open_vert.resize(r_mesh.vertices.size());
 	for (u32 i = 0; i < is_open_vert.size(); ++i) {
@@ -1318,11 +1204,13 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 
 	open_verts.sort();
 
-	const freal xz_eps_sq = p_xz_eps * p_xz_eps;
+	const u64 xz_eps = static_cast<u64>(MAX(0, p_xz_eps));
+	const u64 xz_eps_sq = xz_eps * xz_eps;
+	const u64 y_eps = static_cast<u64>(MAX(0, p_y_eps));
 	Vector<SplitVert> splits;
 	Vector<Baker::NavPolyVert> new_poly_verts;
 
-	// 3. Rebuild flat poly_verts buffer while inserting collinear T-junction vertices
+	// 3. Rebuild flat poly_verts buffer while inserting collinear T-junction vertices.
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		Baker::NavPoly &poly = r_mesh.polys[p];
 		const u32 old_first = poly.first_index;
@@ -1338,30 +1226,30 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 
 			new_poly_verts.push_back({ u, eflag });
 
-			// Skip edges that already have an exact twin (v -> u)
 			if (has_twin) {
 				continue;
 			}
 
-			const FPoint3 &A = r_mesh.vertices[u];
-			const FPoint3 &B = r_mesh.vertices[v];
-			const freal dx = B.x - A.x;
-			const freal dz = B.z - A.z;
-			const freal len_sq = dx * dx + dz * dz;
-			if (len_sq <= static_cast<freal>(1e-10)) {
+			const IPoint3 &A = r_mesh.vertices[u];
+			const IPoint3 &B = r_mesh.vertices[v];
+			const i64 dx = static_cast<i64>(B.x) - A.x;
+			const i64 dy = static_cast<i64>(B.y) - A.y;
+			const i64 dz = static_cast<i64>(B.z) - A.z;
+			const u64 len_sq = static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz);
+			if (len_sq == 0) {
 				continue;
 			}
 
-			const freal min_x = MIN(A.x, B.x) - p_xz_eps;
-			const freal max_x = MAX(A.x, B.x) + p_xz_eps;
-			const freal min_z = MIN(A.z, B.z) - p_xz_eps;
-			const freal max_z = MAX(A.z, B.z) + p_xz_eps;
+			const i64 min_x = MIN(static_cast<i64>(A.x), static_cast<i64>(B.x)) - static_cast<i64>(xz_eps);
+			const i64 max_x = MAX(static_cast<i64>(A.x), static_cast<i64>(B.x)) + static_cast<i64>(xz_eps);
+			const i64 min_z = MIN(static_cast<i64>(A.z), static_cast<i64>(B.z)) - static_cast<i64>(xz_eps);
+			const i64 max_z = MAX(static_cast<i64>(A.z), static_cast<i64>(B.z)) + static_cast<i64>(xz_eps);
 
 			u32 lo = 0;
 			u32 hi = open_verts.size();
 			while (lo < hi) {
 				const u32 mid = lo + (hi - lo) / 2;
-				if (open_verts[mid].x < min_x) {
+				if (static_cast<i64>(open_verts[mid].x) < min_x) {
 					lo = mid + 1;
 				} else {
 					hi = mid;
@@ -1371,7 +1259,7 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 			splits.clear();
 			for (u32 ov_i = lo; ov_i < open_verts.size(); ++ov_i) {
 				const OpenVert &ov = open_verts[ov_i];
-				if (ov.x > max_x) {
+				if (static_cast<i64>(ov.x) > max_x) {
 					break;
 				}
 				const u32 c_idx = ov.v_idx;
@@ -1379,35 +1267,41 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 					continue;
 				}
 
-				const FPoint3 &P = r_mesh.vertices[c_idx];
-				if (P.z < min_z || P.z > max_z) {
+				const IPoint3 &P = r_mesh.vertices[c_idx];
+				if (static_cast<i64>(P.z) < min_z || static_cast<i64>(P.z) > max_z) {
 					continue;
 				}
 
-				const freal da_sq = (P.x - A.x) * (P.x - A.x) + (P.z - A.z) * (P.z - A.z);
-				const freal db_sq = (P.x - B.x) * (P.x - B.x) + (P.z - B.z) * (P.z - B.z);
-				if (da_sq <= xz_eps_sq || db_sq <= xz_eps_sq) {
+				if (IPoint3::dist_sq_xz(P, A) <= xz_eps_sq || IPoint3::dist_sq_xz(P, B) <= xz_eps_sq) {
 					continue;
 				}
 
-				const freal t = ((P.x - A.x) * dx + (P.z - A.z) * dz) / len_sq;
-				if (t <= 0 || t >= 1) {
+				const i64 apx = static_cast<i64>(P.x) - A.x;
+				const i64 apz = static_cast<i64>(P.z) - A.z;
+				const i64 dot = apx * dx + apz * dz;
+				if (dot <= 0 || static_cast<u64>(dot) >= len_sq) {
 					continue;
 				}
 
-				const freal proj_x = A.x + t * dx;
-				const freal proj_z = A.z + t * dz;
-				const freal perp_sq = (P.x - proj_x) * (P.x - proj_x) + (P.z - proj_z) * (P.z - proj_z);
-				if (perp_sq > xz_eps_sq) {
+				const i64 cross = apx * dz - apz * dx;
+				const u64 abs_c = Math::uabs64(cross);
+				if (Math::U128::mul_u64(abs_c, abs_c) > Math::U128::mul_u64(xz_eps_sq, len_sq)) {
 					continue;
 				}
 
-				const freal proj_y = A.y + t * (B.y - A.y);
-				if (std::abs(P.y - proj_y) > p_y_eps) {
+				const i64 apy = static_cast<i64>(P.y) - A.y;
+				const Math::U128 t1 = Math::U128::mul_u64(Math::uabs64(apy), len_sq);
+				const Math::U128 t2 = Math::U128::mul_u64(static_cast<u64>(dot), Math::uabs64(dy));
+				const bool neg1 = (apy < 0);
+				const bool neg2 = (dy >= 0);
+				const Math::U128 abs_y_num = (neg1 == neg2)
+						? (t1 + t2)
+						: ((t1 >= t2) ? (t1 - t2) : (t2 - t1));
+				if (abs_y_num > Math::U128::mul_u64(y_eps, len_sq)) {
 					continue;
 				}
 
-				splits.push_back({ c_idx, t });
+				splits.push_back({ c_idx, static_cast<u64>(dot) });
 			}
 
 			if (!splits.is_empty()) {
@@ -1426,12 +1320,14 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, freal p_xz_eps,
 }
 
 void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly,
-		freal p_min_sin_angle, freal p_min_edge_len, freal p_min_altitude) const {
+		u32 p_min_sin_sq_q30, i32 p_min_edge_len, i32 p_min_altitude) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
 
 	const u32 max_verts = MAX(static_cast<u32>(3), p_max_verts_per_poly);
+	const u64 min_edge_sq = static_cast<u64>(MAX(1, p_min_edge_len)) * static_cast<u64>(MAX(1, p_min_edge_len));
+	const u64 min_alt_sq = static_cast<u64>(MAX(1, p_min_altitude)) * static_cast<u64>(MAX(1, p_min_altitude));
 
 	bool any_oversized = false;
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -1447,6 +1343,8 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	Vector<Baker::NavPolyVert> new_poly_verts;
 	Vector<Baker::NavPoly> new_polys;
 	Vector<Vector<Baker::NavPolyVert>> pending;
+	u32 stack_idx[64];
+	Vector<u32> heap_idx;
 
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = r_mesh.polys[p];
@@ -1484,22 +1382,23 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 				continue;
 			}
 
-			freal area2 = 0;
+			i64 area2 = 0;
 			for (u32 k = 0; k < m; ++k) {
-				const FPoint3 &a = r_mesh.vertices[curr[k].vert];
-				const FPoint3 &b = r_mesh.vertices[curr[(k + 1) % m].vert];
-				area2 += (a.x * b.z - b.x * a.z);
+				const IPoint3 &a = r_mesh.vertices[curr[k].vert];
+				const IPoint3 &b = r_mesh.vertices[curr[(k + 1) % m].vert];
+				area2 += static_cast<i64>(a.x) * b.z - static_cast<i64>(b.x) * a.z;
 			}
-			if (std::abs(area2) <= static_cast<freal>(1e-8)) {
+			if (area2 == 0) {
 				continue;
 			}
-			const freal sign = (area2 > 0) ? static_cast<freal>(1.0) : static_cast<freal>(-1.0);
+			const i64 sign = (area2 > 0) ? 1 : -1;
+			const u32 *idx_ptr = _poly_vert_indices(curr, stack_idx, heap_idx);
 
 			u32 best_i = UINT32_MAX;
 			u32 best_j = UINT32_MAX;
 			bool best_tier1 = false;
 			u32 best_imbalance = UINT32_MAX;
-			freal best_len_sq = FLT_MAX;
+			u64 best_len_sq = UINT64_MAX;
 
 			for (u32 i = 0; i < m; ++i) {
 				for (u32 j = i + 2; j < m; ++j) {
@@ -1508,7 +1407,7 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					}
 
 					const bool tier1 = _diagonal_preserves_quality_xz(curr, r_mesh.vertices, i, j,
-							p_min_edge_len, p_min_altitude, p_min_sin_angle);
+							min_edge_sq, min_alt_sq, p_min_sin_sq_q30);
 					if (best_tier1 && !tier1) {
 						continue;
 					}
@@ -1521,17 +1420,12 @@ void PostProcess::cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						continue;
 					}
 
-					const FPoint3 &a = r_mesh.vertices[curr[i].vert];
-					const FPoint3 &b = r_mesh.vertices[curr[j].vert];
-					const freal dx = b.x - a.x;
-					const freal dz = b.z - a.z;
-					const freal len_sq = dx * dx + dz * dz;
-
+					const u64 len_sq = IPoint3::dist_sq_xz(r_mesh.vertices[curr[i].vert], r_mesh.vertices[curr[j].vert]);
 					if (tier1 == best_tier1 && imbalance == best_imbalance && len_sq >= best_len_sq) {
 						continue;
 					}
 
-					if (_is_diagonal_valid_xz(curr, r_mesh.vertices, sign, i, j)) {
+					if (PolyGeom::is_diagonal_valid_xz(r_mesh.vertices.ptr(), idx_ptr, m, sign, i, j)) {
 						best_i = i;
 						best_j = j;
 						best_tier1 = tier1;

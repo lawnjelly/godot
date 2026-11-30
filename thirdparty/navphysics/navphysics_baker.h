@@ -20,6 +20,8 @@ namespace NavPhysics {
 class Baker {
 	static constexpr u32 WIDTH_VOXELS = 192;
 	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
+	static constexpr i32 ERODE_UNIT = 1000;
+	static constexpr i32 ERODE_DIAG = 1414;
 
 public:
 	// FINAL OUTPUT
@@ -40,17 +42,38 @@ public:
 	};
 
 	struct NavMeshData {
-		Vector<FPoint3> vertices;
+		Vector<IPoint3> vertices;
 		Vector<NavPolyVert> poly_verts;
 		Vector<NavPoly> polys;
+
+		// World bounds & uniform quantization metadata (IPoint3 <-> world FPoint3).
+		AABB world_aabb;
+		u32 quantize_bits = 19;
+		i32 quantize_half_range = 0;
+		f64 quantize_scale = 1.0;
+		f64 quantize_inv_scale = 1.0;
+
+		FPoint3 to_world(const IPoint3 &p_pt) const {
+			return FPoint3(
+					static_cast<freal>(static_cast<f64>(world_aabb.position.x) + static_cast<f64>(static_cast<i64>(p_pt.x) + quantize_half_range) * quantize_inv_scale),
+					static_cast<freal>(static_cast<f64>(world_aabb.position.y) + static_cast<f64>(static_cast<i64>(p_pt.y) + quantize_half_range) * quantize_inv_scale),
+					static_cast<freal>(static_cast<f64>(world_aabb.position.z) + static_cast<f64>(static_cast<i64>(p_pt.z) + quantize_half_range) * quantize_inv_scale));
+		}
+
 		void clear() {
 			vertices.clear();
 			poly_verts.clear();
 			polys.clear();
+			world_aabb.zero();
+			quantize_bits = 19;
+			quantize_half_range = 0;
+			quantize_scale = 1.0;
+			quantize_inv_scale = 1.0;
 		}
 	};
 
 	struct Parameters {
+		u32 quantize_bits = 19;
 		freal voxel_cell_size = 5.0 / 128;
 		freal agent_radius = 0.25;
 		freal agent_height = 1.0;
@@ -59,7 +82,7 @@ public:
 		freal max_drop_height = 0; // Max downward drop off a ledge (<= 0 allows any drop with a floor below)
 		freal walkable_slope = 45;
 		u32 max_verts_per_poly = 6;
-		freal max_y_deviation = 0.08; // 0.02
+		freal max_y_deviation = 0.08;
 		freal contour_max_error_voxels = 1.3;
 		freal contour_max_edge_length = 0; // 0 is disabled.
 		bool input_is_counter_clockwise = true;
@@ -67,12 +90,30 @@ public:
 	};
 
 private:
+	struct IntParameters {
+		i32 voxel_size_units = 1;
+		i32 agent_radius_units = 0;
+		i32 erode_radius_milli = 0;
+		i32 agent_height_units = 1;
+		i32 max_climb_units = 0;
+		i32 link_climb_units = 0;
+		i32 max_jump_height_units = 0;
+		i32 max_drop_height_units = 0;
+		i32 max_y_deviation_units = 1;
+		i32 merge_eps_units = 1;
+		i32 wall_eps_units = 1;
+		i32 contour_max_error_units = 1;
+		i32 contour_max_edge_len_units = 0;
+		u32 cos_max_slope_sq_q30 = 0;
+		u32 min_sin_sq_q30 = 0;
+	};
+
 	struct Tri {
 		u32 v[3];
 	};
 
 	struct WeldKey {
-		i32 x, y, z;
+		i32 x = 0, y = 0, z = 0;
 		bool operator==(const WeldKey &o) const { return x == o.x && y == o.y && z == o.z; }
 	};
 
@@ -84,12 +125,10 @@ private:
 		}
 	};
 
-	/////////////
-
 	struct ContourVert {
-		freal x = 0; // Core tile X in [0 .. 128]
-		freal y = 0; // Exact float height
-		freal z = 0; // Core tile Z in [0 .. 128]
+		i32 x = 0; // Core tile X in [0 .. 128 * voxel_size_units]
+		i32 y = 0; // Quantized integer height
+		i32 z = 0; // Core tile Z in [0 .. 128 * voxel_size_units]
 		u16 neighbor_reg = 0; // Neighbor region_id across this edge (0 = solid wall / outer tile border)
 		u8 edge_flags = 0; // EdgeFlags for incoming segment (prev -> this)
 	};
@@ -101,14 +140,15 @@ private:
 
 	struct ErodeNode {
 		u32 span_idx = 0;
-		freal dist = 0; // Accumulated distance in voxel units from nearest wall/ledge
+		i32 dist = 0; // Accumulated distance in milli-voxels (1000 = 1 voxel)
 	};
 
 	struct OpenSpan {
-		freal y = 0; // Floor height (top of the solid span beneath this open space)
-		freal height = 0; // Vertical clearance up to the ceiling (FLT_MAX if open sky)
+		static constexpr i32 OPEN_SKY = INT32_MAX;
+
+		i32 y = 0; // Floor height in quantized integer units
+		i32 height = 0; // Vertical clearance up to ceiling (OPEN_SKY if open sky)
 		u32 con[4] = {}; // Neighbor OpenSpan index in directions: 0=(-X), 1=(+X), 2=(-Z), 3=(+Z)
-						 // Use UINT32_MAX (or 0xFFFFFFFF) to mean "no connection / wall / drop"
 		u16 region_id = 0;
 		bool eroded = false;
 		OpenSpan() {
@@ -129,8 +169,8 @@ private:
 	Vector<RegionContour> contours; // Reused per tile
 
 	struct LSpan {
-		freal y_min = 0;
-		freal y_max = 0;
+		i32 y_min = 0;
+		i32 y_max = 0;
 		bool walkable_top = false; // +y floor
 		bool walkable_bottom = false; // -y ceiling
 		bool operator<(const LSpan &p_o) const {
@@ -145,14 +185,15 @@ private:
 		Vector<LSpan> spans;
 	};
 
-	// Precomputed once per triangle before looping over its 2D bounding box
+	// Precomputed once per triangle before looping over its 2D voxel bounding box.
 	struct TriVoxelCache {
-		FPoint3 p[3];
-		freal nx[3];
-		freal nz[3]; // 2D edge normals
-		freal box_r[3]; // Projected half-radius of a 1x1 voxel cell for each normal
-		freal tri_min[3]; // Triangle's min projection on each normal (at origin)
-		freal tri_max[3]; // Triangle's max projection on each normal (at origin)
+		IPoint3 p[3]; // Tile-expanded-relative XZ, quantized world Y
+		i64 area2_xz = 0;
+		i64 nx[3] = {};
+		i64 nz[3] = {};
+		i64 box_r_2[3] = {};
+		i64 tri_min_2[3] = {};
+		i64 tri_max_2[3] = {};
 		bool is_walkable_top = false;
 		bool is_walkable_bottom = false;
 	};
@@ -188,17 +229,20 @@ private:
 	} voxels;
 
 	struct Tile {
-		Rect2 expanded_rect;
-		Rect2 rect;
+		IRect2 expanded_rect;
+		IRect2 rect;
 		Vector<u32> tris;
 	};
 
 	Parameters parameters;
-	Parameters parameters_ceiling;
+	IntParameters int_params_floor;
+	IntParameters int_params_ceiling;
 
 	struct Data {
-		freal tile_width = 5.0;
-		freal tile_width_expanded = 7.5;
+		i32 tile_width_units = 128;
+		i32 tile_margin_units = 32;
+		i32 tile_width_expanded_units = 192;
+		IPoint2 grid_origin_xz;
 
 		Vector<Tile> tiles;
 		IPoint2 tile_dims;
@@ -206,45 +250,44 @@ private:
 			u32 id = (p_loc.y * tile_dims.x) + p_loc.x;
 			return tiles[id];
 		}
-
 	} data;
 
-	u32 _clip_plane(const FPoint3 *in_v, u32 in_n, FPoint3 *out_v, i32 axis, freal limit, bool keep_greater) const;
-	TriVoxelCache prepare_tri_cache(const FPoint3 p[3]) const;
-	bool overlaps_voxel_fast(const TriVoxelCache &c, freal cell_x, freal cell_z) const;
+	TriVoxelCache prepare_tri_cache(const IPoint3 p[3]) const;
+	bool overlaps_voxel_fast(const TriVoxelCache &c, u32 vx, u32 vz) const;
 
-	void _bake_tile(Tile &r_tile, Span<u32> p_indices, Span<FPoint3> p_verts);
-	void _bake_tri(Tile &r_tile, const FPoint3 p_c[3]);
+	void _bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts);
+	void _bake_tri(Tile &r_tile, const IPoint3 p_c[3]);
 	void _bake_voxel(u32 x, u32 y, const TriVoxelCache &tri);
-	void _insert_span(u32 x, u32 y, freal p_min_y, freal p_max_y, bool p_walkable_top, bool p_walkable_bottom);
+	void _insert_span(u32 x, u32 y, i32 p_min_y, i32 p_max_y, bool p_walkable_top, bool p_walkable_bottom);
 
-	void _consolidate_spans(u32 p_line_id);
-	void _build_open_spans(freal agent_height, bool is_ceiling);
-	void _link_open_spans(freal agent_height, freal agent_max_climb);
+	void _consolidate_spans(u32 p_line_id, i32 merge_eps_units);
+	void _build_open_spans(i32 agent_height_units, bool is_ceiling);
+	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units);
 	void _build_regions_monotone();
-	void _erode_walkable_area(freal erode_radius_voxels, bool is_ceiling);
+	void _erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units, i32 wall_eps_units, bool is_ceiling);
 	bool _is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const;
 	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down);
-	void _simplify_contour(RegionContour &contour, freal max_error_voxels, freal max_y_deviation);
-	void _point_segment_error_xz_y(const ContourVert &p, const ContourVert &a, const ContourVert &b, freal &r_xz_dist_sq, freal &r_y_err) const;
+	void _simplify_contour(RegionContour &contour, i32 max_error_units, i32 max_y_deviation_units, i32 max_edge_len_units);
+	void _point_segment_error_xz_y(const ContourVert &p, const ContourVert &a, const ContourVert &b,
+			u64 max_err_sq, u64 max_y_dev, bool &r_exceeds, u64 &r_xz_dist_sq_q12, u64 &r_y_err_q6) const;
 
 	// Triangulation, polygon merging, and welding member helpers
-	freal _cross_2d_xz(const ContourVert &a, const ContourVert &b, const ContourVert &c) const;
-	freal _tri_min_sin_and_alt_xz(const ContourVert &a, const ContourVert &b, const ContourVert &c, freal sign, freal &r_alt_voxels) const;
-	bool _point_in_tri_xz(const ContourVert &p, const ContourVert &a, const ContourVert &b, const ContourVert &c, freal sign) const;
-	void _triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &out_tris) const;
-	void _flip_edges_delaunay(const Vector<ContourVert> &verts, Vector<Tri> &tris, freal max_y_deviation) const;
-	bool _is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal sign) const;
-	bool _is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal max_y_deviation) const;
-	void _merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const Vector<Tri> &tris,
-			u32 max_verts_per_poly, freal max_y_deviation,
+	bool _tri_quality_xz(const IPoint3 &a, const IPoint3 &b, const IPoint3 &c, i64 sign,
+			i64 &r_area2, u64 &r_wlen1_sq, u64 &r_wlen2_sq) const;
+	bool _point_in_tri_xz(const IPoint3 &p, const IPoint3 &a, const IPoint3 &b, const IPoint3 &c, i64 sign) const;
+	void _triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_tris) const;
+	void _flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri> &tris, i32 max_y_deviation_units) const;
+	bool _is_poly_convex_xz(const Vector<u32> &poly, const Vector<IPoint3> &verts) const;
+	bool _is_poly_coplanar(const Vector<u32> &poly, const Vector<IPoint3> &verts, i32 max_y_deviation_units) const;
+	void _merge_tris_to_convex_polys(const Vector<IPoint3> &verts, const Vector<Tri> &tris,
+			u32 max_verts_per_poly, i32 max_y_deviation_units,
 			Vector<Vector<u32>> &out_polys) const;
 	u32 _get_or_add_welded_vertex(NavMeshData &mesh, std::unordered_map<WeldKey, u32, WeldKeyHash> &weld_map,
-			const FPoint3 &world_pt, freal weld_eps = 1e-3) const;
+			const IPoint3 &pt) const;
 	void _build_tile_polygons(NavMeshData &out_mesh,
 			std::unordered_map<WeldKey, u32, WeldKeyHash> &weld_map,
-			freal tile_core_origin_x, freal tile_core_origin_z,
-			freal cell_size, u32 max_verts_per_poly, freal max_y_deviation) const;
+			i32 tile_core_origin_x, i32 tile_core_origin_z,
+			u32 max_verts_per_poly, i32 max_y_deviation_units) const;
 	void _merge_small_regions(u32 min_region_area);
 
 public:
