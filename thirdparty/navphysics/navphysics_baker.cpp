@@ -294,15 +294,15 @@ bool Baker::_is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert
 bool Baker::_is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal max_y_deviation) const {
 	if (poly.size() <= 3)
 		return true;
-	
+
 	const freal cell_size = parameters.voxel_cell_size;
 	const ContourVert &p0 = verts[poly[0]];
 	const ContourVert &p1 = verts[poly[1]];
 	const ContourVert &p2 = verts[poly[2]];
-	
+
 	const freal ux = (p1.x - p0.x) * cell_size, uy = p1.y - p0.y, uz = (p1.z - p0.z) * cell_size;
 	const freal vx = (p2.x - p0.x) * cell_size, vy = p2.y - p0.y, vz = (p2.z - p0.z) * cell_size;
-	
+
 	freal nx = uy * vz - uz * vy;
 	freal ny = uz * vx - ux * vz;
 	freal nz = ux * vy - uy * vx;
@@ -312,7 +312,7 @@ bool Baker::_is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert>
 	nx /= len;
 	ny /= len;
 	nz /= len;
-	
+
 	for (u32 i = 3; i < poly.size(); ++i) {
 		const ContourVert &p = verts[poly[i]];
 		const freal dx = (p.x - p0.x) * cell_size;
@@ -578,6 +578,64 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 	}
 
 	// 2. Iterative RDP subdivision between consecutive kept anchors
+	auto less_cv = [](const ContourVert &a, const ContourVert &b) -> bool {
+		if (a.x != b.x)
+			return a.x < b.x;
+		if (a.z != b.z)
+			return a.z < b.z;
+		return a.y < b.y;
+	};
+	constexpr freal TIE_EPS = static_cast<freal>(1e-6);
+
+	const freal inv_max_err_sq = static_cast<freal>(1.0) / (max_error_voxels * max_error_voxels);
+	const freal inv_max_y_sq = static_cast<freal>(1.0) / (max_y_deviation * max_y_deviation);
+	bool added = true;
+	while (added) {
+		added = false;
+		u32 i = 0;
+		while (i < n && !keep[i])
+			++i;
+		const u32 first_anchor = i;
+
+		u32 curr = first_anchor;
+		do {
+			u32 next = (curr + 1) % n;
+			while (!keep[next]) {
+				next = (next + 1) % n;
+			}
+
+			// Canonicalize segment order so adjacent regions traversing in opposite
+			// directions compute identical projections and break ties identically.
+			const bool flip = !less_cv(contour.verts[curr], contour.verts[next]);
+			const ContourVert &seg_a = flip ? contour.verts[next] : contour.verts[curr];
+			const ContourVert &seg_b = flip ? contour.verts[curr] : contour.verts[next];
+
+			freal worst_score = 0;
+			u32 worst_idx = UINT32_MAX;
+			for (u32 k = (curr + 1) % n; k != next; k = (k + 1) % n) {
+				freal d_sq = 0;
+				freal y_err = 0;
+				_point_segment_error_xz_y(contour.verts[k], seg_a, seg_b, d_sq, y_err);
+				const freal score = MAX(d_sq * inv_max_err_sq, (y_err * y_err) * inv_max_y_sq);
+				if (score > worst_score + TIE_EPS ||
+						(std::abs(score - worst_score) <= TIE_EPS &&
+								(worst_idx == UINT32_MAX || less_cv(contour.verts[k], contour.verts[worst_idx])))) {
+					worst_score = score;
+					worst_idx = k;
+				}
+			}
+
+			if (worst_idx != UINT32_MAX && worst_score > static_cast<freal>(1.0)) {
+				keep[worst_idx] = true;
+				added = true;
+			}
+
+			curr = next;
+		} while (curr != first_anchor);
+	}
+
+#if 0
+	// 2. Iterative RDP subdivision between consecutive kept anchors
 	const freal inv_max_err_sq = static_cast<freal>(1.0) / (max_error_voxels * max_error_voxels);
 	const freal inv_max_y_sq = static_cast<freal>(1.0) / (max_y_deviation * max_y_deviation);
 	bool added = true;
@@ -617,6 +675,7 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 			curr = next;
 		} while (curr != first_anchor);
 	}
+#endif
 
 	// 2b. Optional: subdivide overly long outer wall edges to prevent long triangle fans to curves
 	if (parameters.contour_max_edge_length > static_cast<freal>(0)) {
@@ -690,6 +749,38 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 	}
 
 	if (simplified.size() < 3) {
+		// Seed a 3rd vertex (preferring outer wall edges) so thin strips stay valid
+		// without breaking shared portal simplification with neighboring regions.
+		freal best_score = -1.0;
+		u32 best_idx = UINT32_MAX;
+		bool best_is_wall = false;
+		for (u32 i = 0; i < n; ++i) {
+			if (keep[i])
+				continue;
+			const bool is_wall = (contour.verts[i].neighbor_reg == 0);
+			if (best_is_wall && !is_wall)
+				continue;
+			freal d_sq = 0, y_err = 0;
+			_point_segment_error_xz_y(contour.verts[i], simplified[0], simplified[1], d_sq, y_err);
+			const freal score = d_sq + y_err * y_err;
+			if (is_wall != best_is_wall || score > best_score) {
+				best_score = score;
+				best_idx = i;
+				best_is_wall = is_wall;
+			}
+		}
+		if (best_idx != UINT32_MAX) {
+			keep[best_idx] = true;
+			simplified.clear();
+			for (u32 i = 0; i < n; ++i) {
+				if (keep[i]) {
+					simplified.push_back(contour.verts[i]);
+				}
+			}
+		}
+	}
+#if 0
+	if (simplified.size() < 3) {
 		// Thin (<= max_error_voxels) strip: RDP kept <= 2 anchors on one edge.
 		// Strip collinear intermediate vertices so it simplifies to a single quad/poly
 		// instead of falling back to a row of 1x1 voxel quads.
@@ -710,6 +801,7 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 			}
 		}
 	}
+#endif
 
 	if (simplified.size() >= 3) {
 		contour.verts = simplified;
@@ -1528,16 +1620,16 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 	// Sensible caps.
 	parameters.max_climb = MIN(parameters.max_climb, (freal)0.02);
-	
+
 	// Minimum vertical step needed for adjacent voxels on a continuous walkable slope to link.
 	const freal min_slope_climb = static_cast<freal>(1.5) * parameters.voxel_cell_size *
 			Math::tan_real(Math::deg2rad(parameters.walkable_slope));
 	const freal floor_link_climb = MAX(parameters.max_climb, min_slope_climb);
-	
-		   // Prevent artefacts without crushing max_y_deviation below voxel/contour noise when max_climb is small.
+
+	// Prevent artefacts without crushing max_y_deviation below voxel/contour noise when max_climb is small.
 	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
-	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);	
-	
+	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);
+
 	// Prevent artefacts by scaling max y deviation according to the step size.
 	//parameters.max_y_deviation = parameters.max_climb * 0.6;
 
@@ -1654,7 +1746,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				bool is_ceiling = ceiling_run != 0;
 				const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
 				const freal link_climb = is_ceiling ? curr_parameters.max_climb : floor_link_climb;
-				
+
 				_build_open_spans(curr_parameters.agent_height, is_ceiling);
 				_link_open_spans(curr_parameters.agent_height, link_climb);
 
