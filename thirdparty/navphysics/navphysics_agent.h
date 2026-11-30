@@ -264,9 +264,9 @@ public:
 	// (in reality this is fudged for tick rate independence).
 	void set_friction(f32 p_friction, bool p_air);
 
-	void force_off_floor() {
+	void force_off_floor(bool p_grounded = true) {
 		on_floor = false;
-		grounded = false;
+		grounded = p_grounded;
 	}
 	void fall() {
 		on_floor = false;

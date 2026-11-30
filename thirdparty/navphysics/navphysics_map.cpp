@@ -702,7 +702,7 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 
 			// This makes sure the agent height is correct.
 			if (AgentStatus::is_in_jump_link()) {
-				agent.force_off_floor();
+				agent.force_off_floor(false);
 				//mesh_instance_new._iterate_agent_on_jump_link(agent, move_info, move_info.remaining_velocity);
 			}
 

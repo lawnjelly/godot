@@ -553,7 +553,7 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 	if (AgentStatus::is_in_jump_link()) {
 		return;
 	}
-	
+
 	u32 new_poly_id = mesh.find_best_poly_within(r_agent.get_pos(), r_agent.get_max_drop_down(), r_agent.get_max_step_up());
 
 	// Reset the suggested poly id, as it can be used only once.
@@ -1029,7 +1029,7 @@ void MeshInstance::llog(String p_sz) const {
 bool MeshInstance::_iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r_move_info, freal &r_distance) {
 	Agent &ag = r_agent;
 	const Mesh &mesh = get_mesh();
-	
+
 	IPoint2 dest = ag.jump_link_target_pos.xz();
 	u32 &wall_id = ag.jump_link_wall_id;
 
@@ -1109,14 +1109,14 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 	if (r_agent.ceiling_poly_id == UINT32_MAX) {
 		return;
 	}
-	
+
 	// The ceiling height must be adjusted for both the agent height,
 	// and the offset downward of the ceiling mesh from the ceiling (agent radius?).
 	i32 height = ceiling_height - mesh.dist_float_to_fixed_point(r_agent.collision_height);
 	//i32 height = ceiling_height - mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
-	
-	// log(String("ceiling height is ") + ceiling_height + ", height is " + height + ", agent_height is " + r_agent.get_height());
-	
+
+	//log(String("ceiling reduced height is ") + height + ", agent_height is " + r_agent.get_height());
+
 	// If below the ceiling, do nothing.
 	if (r_agent.get_height() <= height) {
 		return;
@@ -1246,6 +1246,8 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 	if (minfo.new_mesh_instance_id != UINT32_MAX) {
 		// Wall ID is now unspecified on the new mesh instance.
 		ag.changing_mesh();
+		early_return = true;
+	} else if (AgentStatus::jump_wall_id != UINT32_MAX) {
 		early_return = true;
 	}
 

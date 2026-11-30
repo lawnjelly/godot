@@ -467,11 +467,11 @@ bool Mesh::try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const I
 			} else {
 				// We are within a ceiling area, but not yet hitting a platform poly.
 				// We are going to bodge it, turn off grounding, and allow the agent to pass.
-				r_agent.force_off_floor();
+				r_agent.force_off_floor(false);
 			}
 		}
 		if (r_agent.is_on_floor() || r_agent.get_jump_velocity() <= 0) {
-			r_agent.force_off_floor();
+			r_agent.force_off_floor(false);
 		}
 		r_agent.ceiling_poly_id = UINT32_MAX;
 
@@ -706,7 +706,7 @@ Mesh::CrossLinkResult Mesh::cross_internal_or_external_link(u32 p_wall_id, const
 				r_info.pos_reached = p_from + p_vel;
 				r_info.wall_id = UINT32_MAX;
 				r_info.remaining_velocity = p_vel.lengthf();
-				r_info.new_mesh_instance_id = r_info.agent->get_mesh_instance_id();
+				//r_info.new_mesh_instance_id = r_info.agent->get_mesh_instance_id();
 				NP_LOG(String("remaining velocity ") + r_info.remaining_velocity);
 				return CrossLinkResult::CROSSED_TO_NEW_MESH;
 			} break;
@@ -1205,7 +1205,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			// I set a grounded flag to false, and only start checking for ceilings again once the agent has hit the floor.
 			// This should just about work for normal agents, but may not work for flying .. so this may need revisiting,
 			// or flying agents might need restricting to areas where they can't drop down from platforms.
-			r_agent.force_off_floor();
+			r_agent.force_off_floor(false);
 			return JumpWithinMeshResult::CROSSED_TO_POLY;
 		}
 	}
@@ -1235,9 +1235,17 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	}
 
 	if (best_jump_wall != UINT32_MAX) {
-		// Only allow crossing if either the closest jump is not higher,
-		// OR we are already off the floor.
-		if ((best_local_jump_dest.y <= agent_height) || (!r_info.on_floor && r_agent.get_jump_velocity() > 0)) {
+		// The agent must be higher than the jump link in order to be able to traverse.
+		bool allow = best_local_jump_dest.y <= agent_height;
+
+		/*
+		if (!allow && !r_info.on_floor)
+		{
+			//if ((best_local_jump_dest.y <= agent_height) || (!r_info.on_floor && r_agent.get_jump_velocity() > 0)) {
+		}
+		*/
+
+		if (allow) {
 			AgentStatus::jump_target_wall_pos = best_local_jump_dest;
 			AgentStatus::jump_wall_id = best_jump_wall;
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
