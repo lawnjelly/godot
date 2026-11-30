@@ -634,49 +634,6 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 		} while (curr != first_anchor);
 	}
 
-#if 0
-	// 2. Iterative RDP subdivision between consecutive kept anchors
-	const freal inv_max_err_sq = static_cast<freal>(1.0) / (max_error_voxels * max_error_voxels);
-	const freal inv_max_y_sq = static_cast<freal>(1.0) / (max_y_deviation * max_y_deviation);
-	bool added = true;
-	while (added) {
-		added = false;
-		u32 i = 0;
-		while (i < n && !keep[i])
-			++i;
-		const u32 first_anchor = i;
-
-		u32 curr = first_anchor;
-		do {
-			u32 next = (curr + 1) % n;
-			while (!keep[next]) {
-				next = (next + 1) % n;
-			}
-
-			// Find farthest intermediate vertex between curr and next (in normalized XZ or Y error)
-			freal worst_score = 0;
-			u32 worst_idx = UINT32_MAX;
-			for (u32 k = (curr + 1) % n; k != next; k = (k + 1) % n) {
-				freal d_sq = 0;
-				freal y_err = 0;
-				_point_segment_error_xz_y(contour.verts[k], contour.verts[curr], contour.verts[next], d_sq, y_err);
-				const freal score = MAX(d_sq * inv_max_err_sq, (y_err * y_err) * inv_max_y_sq);
-				if (score > worst_score) {
-					worst_score = score;
-					worst_idx = k;
-				}
-			}
-
-			if (worst_idx != UINT32_MAX && worst_score > static_cast<freal>(1.0)) {
-				keep[worst_idx] = true;
-				added = true;
-			}
-
-			curr = next;
-		} while (curr != first_anchor);
-	}
-#endif
-
 	// 2b. Optional: subdivide overly long outer wall edges to prevent long triangle fans to curves
 	if (parameters.contour_max_edge_length > static_cast<freal>(0)) {
 		const freal max_edge_len_voxels = parameters.contour_max_edge_length / parameters.voxel_cell_size;
@@ -779,29 +736,6 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 			}
 		}
 	}
-#if 0
-	if (simplified.size() < 3) {
-		// Thin (<= max_error_voxels) strip: RDP kept <= 2 anchors on one edge.
-		// Strip collinear intermediate vertices so it simplifies to a single quad/poly
-		// instead of falling back to a row of 1x1 voxel quads.
-		simplified.clear();
-		for (u32 i = 0; i < n; ++i) {
-			if (keep[i]) {
-				simplified.push_back(contour.verts[i]);
-				continue;
-			}
-			const ContourVert &v_prev = contour.verts[(i + n - 1) % n];
-			const ContourVert &v_curr = contour.verts[i];
-			const ContourVert &v_next = contour.verts[(i + 1) % n];
-			freal d_sq = 0;
-			freal y_err = 0;
-			_point_segment_error_xz_y(v_curr, v_prev, v_next, d_sq, y_err);
-			if (d_sq > static_cast<freal>(1e-6) || y_err > static_cast<freal>(1e-4)) {
-				simplified.push_back(v_curr);
-			}
-		}
-	}
-#endif
 
 	if (simplified.size() >= 3) {
 		contour.verts = simplified;

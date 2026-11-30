@@ -68,20 +68,19 @@ public:
 	void process(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly = 6, freal p_xz_eps = 1e-3, freal p_y_eps = 0.05, freal p_min_sin_angle = 1e-3, freal p_max_y_deviation = 0.20,
 			freal p_min_normal_len_sq = 1e-4) const {
 #ifdef NP_DEV_ENABLED
-		debug_dump_near(r_mesh, "after_bake_tiles", 10.8, -6.0, 1.5);
-		
+		//debug_dump_near(r_mesh, "after_bake_tiles", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_bake_tiles", false);
 #endif
 
 		remove_t_junctions(r_mesh, p_xz_eps, p_y_eps);
 #ifdef NP_DEV_ENABLED
-		debug_dump_near(r_mesh, "after_t_junctions", 10.8, -6.0, 1.5);
+		//debug_dump_near(r_mesh, "after_t_junctions", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_t_junctions", false); // allow collinear here, catch reflex/slivers
 #endif
 
 		enforce_strict_convexity(r_mesh, p_min_sin_angle);
 #ifdef NP_DEV_ENABLED
-		debug_dump_near(r_mesh, "after_strict_convex", 10.8, -6.0, 1.5);
+		//debug_dump_near(r_mesh, "after_strict_convex", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_strict_convex", true);
 #endif
 
@@ -89,7 +88,7 @@ public:
 
 		cap_poly_vertices(r_mesh, p_max_verts_per_poly);
 #ifdef NP_DEV_ENABLED
-		debug_dump_near(r_mesh, "after_cap_vertices", 10.8, -6.0, 1.5);
+		//debug_dump_near(r_mesh, "after_cap_vertices", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_cap_verts", true);
 #endif
 	}
