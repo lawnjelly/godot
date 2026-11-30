@@ -9,6 +9,7 @@ namespace NavPhysics {
 
 bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_stage,
 		bool p_require_strict_convex, freal p_min_edge_len, freal p_min_altitude, freal p_min_sin_angle) {
+	
 	u32 bad_count = 0;
 
 	for (u32 p = 0; p < p_mesh.polys.size(); ++p) {
@@ -100,8 +101,8 @@ bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_
 			newell.z += (pi.y + pj.y) * (pj.x - pi.x);
 		}
 		const freal newell_len_sq = newell.length_squared();
-
-		if (newell_len_sq <= (freal)0.0001f) {
+		
+		if (newell_len_sq <= (freal) Math::NP_NEWELL_NORMAL_THRESHOLD) {
 			log(String("[Validate:") + p_stage + "] poly " + p + " failed newell check (" + m + ")");
 			bad_count++;
 		}
@@ -113,6 +114,50 @@ bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_
 	}
 	return bad_count == 0;
 }
+
+void PostProcess::debug_dump_near(const Baker::NavMeshData &p_mesh, const char *p_stage,
+		freal p_cx, freal p_cz, freal p_radius) const {
+	const freal r_sq = p_radius * p_radius;
+	
+	std::unordered_map<u64, u8> directed_edges;
+	directed_edges.reserve(p_mesh.poly_verts.size());
+	for (u32 p = 0; p < p_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &poly = p_mesh.polys[p];
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const u32 u = p_mesh.poly_verts[poly.first_index + k].vert;
+			const u32 v = p_mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert;
+			directed_edges[_make_edge_key(u, v)] = 1;
+		}
+	}
+	
+	log(String("=== [Dump:") + p_stage + "] near (" + p_cx + "," + p_cz + ") ===");
+	
+	for (u32 p = 0; p < p_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &poly = p_mesh.polys[p];
+		bool near = false;
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const FPoint3 &v = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + k].vert];
+			const freal dx = v.x - p_cx, dz = v.z - p_cz;
+			if (dx * dx + dz * dz <= r_sq) {
+				near = true;
+				break;
+			}
+		}
+		if (!near)
+			continue;
+		
+		String s = String("  poly ") + p + " (" + poly.num_indices + "): ";
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const u32 vi = p_mesh.poly_verts[poly.first_index + k].vert;
+			const u32 vj = p_mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert;
+			const FPoint3 &v = p_mesh.vertices[vi];
+			const bool open = (directed_edges.count(_make_edge_key(vj, vi)) == 0);
+			s += String("[") + vi + ":(" + v.x + "," + v.y + "," + v.z + ")" + (open ? " OPEN" : "") + "] ";
+		}
+		log(s);
+	}
+}
+
 #endif
 
 void PostProcess::_unpack_polys(const Baker::NavMeshData &p_mesh, Vector<Vector<Baker::NavPolyVert>> &r_polys) const {

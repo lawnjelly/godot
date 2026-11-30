@@ -5,6 +5,7 @@
 #include "navphysics_error.h"
 #include "navphysics_extender.h"
 #include "navphysics_jump_finder.h"
+#include "navphysics_math.h"
 #include "navphysics_mesh_funcs.h"
 #include "navphysics_rect.h"
 #include "navphysics_simplifier.h"
@@ -425,7 +426,7 @@ bool Loader::_is_bake_poly_valid(const SourceMeshData &p_mesh, u32 p_first_index
 		normal.z += (((pi.y) + (pj.y)) * ((pj.x) - (pi.x)));
 	}
 
-	if (normal.length_squared() <= 0.0001f) {
+	if (normal.length_squared() <= (freal)Math::NP_NEWELL_NORMAL_THRESHOLD) {
 		//log("Loader::_is_bake_poly_valid : poly with invalid normal detected.");
 		NP_WARN_PRINT("Loader::_is_bake_poly_valid : poly with invalid normal detected.");
 		for (int i = 0; i < p_num_indices; i++) {

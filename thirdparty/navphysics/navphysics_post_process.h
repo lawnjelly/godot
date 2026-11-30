@@ -37,7 +37,7 @@ class PostProcess {
 			Vector<Baker::NavPolyVert> &r_sub1, Vector<Baker::NavPolyVert> &r_sub2) const;
 	void _emit_poly(const Vector<Baker::NavPolyVert> &p_poly,
 			Vector<Baker::NavPolyVert> &r_out_verts, Vector<Baker::NavPoly> &r_out_polys) const;
-
+	
 public:
 	void mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			freal p_max_jump_height,
@@ -54,28 +54,34 @@ public:
 			freal p_max_y_deviation = 0.20,
 			freal p_min_sin_angle = 1e-3) const;
 	void cap_poly_vertices(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly = 6) const;
-
+	
 #ifdef NP_DEV_ENABLED
 	static bool validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_stage,
 			bool p_require_strict_convex,
 			freal p_min_edge_len = 1e-3,
 			freal p_min_altitude = 1e-3,
 			freal p_min_sin_angle = 1e-3);
+	void debug_dump_near(const Baker::NavMeshData &p_mesh, const char *p_stage,
+			freal p_cx, freal p_cz, freal p_radius) const;
 #endif
-
+	
 	void process(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly = 6, freal p_xz_eps = 1e-3, freal p_y_eps = 0.05, freal p_min_sin_angle = 1e-3, freal p_max_y_deviation = 0.20,
 			freal p_min_normal_len_sq = 1e-4) const {
 #ifdef NP_DEV_ENABLED
+		debug_dump_near(r_mesh, "after_bake_tiles", 10.8, -6.0, 1.5);
+		
 		validate_mesh(r_mesh, "after_bake_tiles", false);
 #endif
 
 		remove_t_junctions(r_mesh, p_xz_eps, p_y_eps);
 #ifdef NP_DEV_ENABLED
+		debug_dump_near(r_mesh, "after_t_junctions", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_t_junctions", false); // allow collinear here, catch reflex/slivers
 #endif
 
 		enforce_strict_convexity(r_mesh, p_min_sin_angle);
 #ifdef NP_DEV_ENABLED
+		debug_dump_near(r_mesh, "after_strict_convex", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_strict_convex", true);
 #endif
 
@@ -83,6 +89,7 @@ public:
 
 		cap_poly_vertices(r_mesh, p_max_verts_per_poly);
 #ifdef NP_DEV_ENABLED
+		debug_dump_near(r_mesh, "after_cap_vertices", 10.8, -6.0, 1.5);
 		validate_mesh(r_mesh, "after_cap_verts", true);
 #endif
 	}
