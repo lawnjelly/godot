@@ -262,8 +262,9 @@ u64 PostProcess::_make_edge_key(u32 p_a, u32 p_b) const {
 	return (static_cast<u64>(p_a) << 32) | static_cast<u64>(p_b);
 }
 
-void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
+void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 		i32 p_max_jump_height,
+		i32 p_max_drop_height,
 		i32 p_min_jump_height,
 		i32 p_max_xz_dist,
 		i32 p_split_margin,
@@ -513,6 +514,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 	struct Interval {
 		u64 d0 = 0;
 		u64 d1 = 0;
+		u8 flags = 0; // Baker::EDGE_JUMP_UP and/or Baker::EDGE_JUMP_ACCEPT
 		bool operator<(const Interval &o) const {
 			return d0 < o.d0;
 		}
@@ -620,11 +622,26 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			const i64 yL = static_cast<i64>(L.a.y) + _round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq);
 			const i64 yU = Math::_round_div_i64(static_cast<i64>(C_clip.y) + D_clip.y, 2);
 			const i64 dy = yU - yL;
-			if (dy <= p_min_jump_height || dy > p_max_jump_height) {
+
+			if (dy <= p_min_jump_height) {
 				continue;
 			}
 
-			intervals.push_back({ d0, d1 });
+			u8 flags = 0;
+			// Can we land here when jumping down from above?
+			if (p_max_drop_height <= 0 || dy <= p_max_drop_height) {
+				flags |= Baker::EDGE_JUMP_ACCEPT;
+			}
+			// Can we jump up from here onto the ledge?
+			if (p_max_jump_height > 0 && dy <= p_max_jump_height) {
+				flags |= Baker::EDGE_JUMP_UP;
+			}
+
+			if (flags == 0) {
+				continue;
+			}
+
+			intervals.push_back({ d0, d1, flags });
 		}
 
 		if (intervals.is_empty()) {
@@ -639,6 +656,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 			Interval &back = merged[merged.size() - 1];
 			if (intervals[i].d0 <= back.d1 + merge_gap_d) {
 				back.d1 = MAX(back.d1, intervals[i].d1);
+				back.flags |= intervals[i].flags;
 			} else {
 				merged.push_back(intervals[i]);
 			}
@@ -700,7 +718,7 @@ void PostProcess::mark_jump_up_edges(Baker::NavMeshData &r_mesh,
 				}
 			}
 
-			polys[jump_poly][jump_edge].edge_flags |= Baker::EDGE_JUMP_UP;
+			polys[jump_poly][jump_edge].edge_flags |= merged[mi - 1].flags;
 		}
 	}
 

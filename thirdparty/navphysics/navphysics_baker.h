@@ -29,6 +29,7 @@ public:
 		EDGE_NONE = 0,
 		EDGE_JUMP_DOWN = 1 << 0,
 		EDGE_JUMP_UP = 1 << 1,
+		EDGE_JUMP_ACCEPT = 1 << 2, // Landing edge for downward jumps.
 	};
 
 	struct NavPoly {

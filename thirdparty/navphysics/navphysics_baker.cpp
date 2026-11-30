@@ -2038,16 +2038,20 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_altitude,
 				post_fallback_y_dev,
 				post_min_collapse_len);
-
-		if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
+		
+		const bool has_jumps = (curr_ip.max_jump_height_units > 0) || (curr_parameters.max_drop_height >= 0);
+		if (!is_ceiling && has_jumps) {
+		
+		//if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
 			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
 			const i32 max_xz_dist = curr_ip.agent_radius_units + ledge_erode_pad + ((5 * curr_ip.voxel_size_units + 1) / 2);
 			const i32 min_jump_dy = MAX(post_fallback_y_dev, curr_ip.max_climb_units / 2);
 			const i32 split_margin = MAX(2 * curr_ip.voxel_size_units, curr_ip.agent_radius_units / 2);
 
-			pp.mark_jump_up_edges(
+			pp.mark_jump_edges(
 					mesh,
 					curr_ip.max_jump_height_units,
+					curr_ip.max_drop_height_units,
 					min_jump_dy,
 					max_xz_dist,
 					split_margin,
