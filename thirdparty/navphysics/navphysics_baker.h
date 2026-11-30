@@ -230,8 +230,10 @@ private:
 
 	// Triangulation, polygon merging, and welding member helpers
 	freal _cross_2d_xz(const ContourVert &a, const ContourVert &b, const ContourVert &c) const;
+	freal _tri_min_sin_and_alt_xz(const ContourVert &a, const ContourVert &b, const ContourVert &c, freal sign, freal &r_alt_voxels) const;
 	bool _point_in_tri_xz(const ContourVert &p, const ContourVert &a, const ContourVert &b, const ContourVert &c, freal sign) const;
 	void _triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &out_tris) const;
+	void _flip_edges_delaunay(const Vector<ContourVert> &verts, Vector<Tri> &tris, freal max_y_deviation) const;
 	bool _is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal sign) const;
 	bool _is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal max_y_deviation) const;
 	void _merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const Vector<Tri> &tris,

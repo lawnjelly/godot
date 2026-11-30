@@ -166,18 +166,62 @@ freal Baker::_cross_2d_xz(const ContourVert &a, const ContourVert &b, const Cont
 	return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
 }
 
+freal Baker::_tri_min_sin_and_alt_xz(const ContourVert &a, const ContourVert &b, const ContourVert &c,
+		freal sign, freal &r_alt_voxels) const {
+	const freal abx = b.x - a.x, abz = b.z - a.z;
+	const freal bcx = c.x - b.x, bcz = c.z - b.z;
+	const freal cax = a.x - c.x, caz = a.z - c.z;
+
+	const freal lab = std::sqrt(abx * abx + abz * abz);
+	const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
+	const freal lca = std::sqrt(cax * cax + caz * caz);
+	if (lab <= static_cast<freal>(1e-6) || lbc <= static_cast<freal>(1e-6) || lca <= static_cast<freal>(1e-6)) {
+		r_alt_voxels = 0;
+		return static_cast<freal>(-1.0);
+	}
+
+	const freal area2 = _cross_2d_xz(a, b, c) * sign;
+	if (area2 <= 0) {
+		r_alt_voxels = 0;
+		return static_cast<freal>(-1.0);
+	}
+
+	const freal max_e = MAX(lab, MAX(lbc, lca));
+	r_alt_voxels = area2 / max_e;
+
+	const freal s0 = area2 / (lab * lbc);
+	const freal s1 = area2 / (lbc * lca);
+	const freal s2 = area2 / (lca * lab);
+	return MIN(s0, MIN(s1, s2));
+}
+
 bool Baker::_point_in_tri_xz(const ContourVert &p, const ContourVert &a, const ContourVert &b, const ContourVert &c, freal sign) const {
-	const freal c1 = _cross_2d_xz(a, b, p) * sign;
-	const freal c2 = _cross_2d_xz(b, c, p) * sign;
-	const freal c3 = _cross_2d_xz(c, a, p) * sign;
-	return (c1 >= -1e-6) && (c2 >= -1e-6) && (c3 >= -1e-6);
+	const freal abx = b.x - a.x, abz = b.z - a.z;
+	const freal bcx = c.x - b.x, bcz = c.z - b.z;
+	const freal cax = a.x - c.x, caz = a.z - c.z;
+
+	const freal lab = std::sqrt(abx * abx + abz * abz);
+	const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
+	const freal lca = std::sqrt(cax * cax + caz * caz);
+	if (lab <= static_cast<freal>(1e-8) || lbc <= static_cast<freal>(1e-8) || lca <= static_cast<freal>(1e-8)) {
+		return false;
+	}
+
+	// Normalized signed perpendicular distance (in voxels) to each triangle edge
+	const freal d1 = (_cross_2d_xz(a, b, p) * sign) / lab;
+	const freal d2 = (_cross_2d_xz(b, c, p) * sign) / lbc;
+	const freal d3 = (_cross_2d_xz(c, a, p) * sign) / lca;
+
+	constexpr freal EPS = static_cast<freal>(-1e-5);
+	return (d1 >= EPS) && (d2 >= EPS) && (d3 >= EPS);
 }
 
 void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &out_tris) const {
 	out_tris.clear();
 	const u32 n = verts.size();
-	if (n < 3)
+	if (n < 3) {
 		return;
+	}
 
 	freal area2 = 0;
 	for (u32 i = 0; i < n; ++i) {
@@ -185,20 +229,23 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 		const ContourVert &b = verts[(i + 1) % n];
 		area2 += (a.x * b.z - b.x * a.z);
 	}
-	if (std::abs(area2) < 1e-6)
+	if (std::abs(area2) < 1e-6) {
 		return;
-	const freal sign = (area2 > 0) ? 1.0 : -1.0;
+	}
+	const freal sign = (area2 > 0) ? static_cast<freal>(1.0) : static_cast<freal>(-1.0);
 
 	Vector<u32> rem;
 	rem.resize(n);
-	for (u32 i = 0; i < n; ++i)
+	for (u32 i = 0; i < n; ++i) {
 		rem[i] = i;
+	}
 
 	u32 guard = 0;
 	const u32 max_iters = n * n + 4;
 
 	while (rem.size() > 3 && guard++ < max_iters) {
 		const u32 m = rem.size();
+		freal best_ear_quality = static_cast<freal>(-1.0);
 		freal best_diag_len_sq = FLT_MAX;
 		u32 best_ear_idx = UINT32_MAX;
 
@@ -211,22 +258,38 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 			const ContourVert &b = verts[i_curr];
 			const ContourVert &c = verts[i_next];
 
-			if (_cross_2d_xz(a, b, c) * sign <= 1e-6) {
+			const freal abx = b.x - a.x, abz = b.z - a.z;
+			const freal bcx = c.x - b.x, bcz = c.z - b.z;
+			const freal lab = std::sqrt(abx * abx + abz * abz);
+			const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
+			if (lab <= static_cast<freal>(1e-6) || lbc <= static_cast<freal>(1e-6)) {
 				continue;
 			}
 
+			// Normalized convexity test so long collinear edges aren't treated as ears
+			const freal corner_sin = (_cross_2d_xz(a, b, c) * sign) / (lab * lbc);
+			if (corner_sin <= static_cast<freal>(1e-6)) {
+				continue;
+			}
+
+			freal alt_dummy = 0;
+			const freal q = _tri_min_sin_and_alt_xz(a, b, c, sign, alt_dummy);
 			const freal dx = c.x - a.x;
 			const freal dz = c.z - a.z;
 			const freal diag_len_sq = dx * dx + dz * dz;
-			if (diag_len_sq >= best_diag_len_sq) {
+
+			const bool better = (q > best_ear_quality + static_cast<freal>(1e-6)) ||
+					(std::abs(q - best_ear_quality) <= static_cast<freal>(1e-6) && diag_len_sq < best_diag_len_sq);
+			if (!better) {
 				continue;
 			}
 
 			bool contains_point = false;
 			for (u32 j = 0; j < m; ++j) {
 				const u32 idx = rem[j];
-				if (idx == i_prev || idx == i_curr || idx == i_next)
+				if (idx == i_prev || idx == i_curr || idx == i_next) {
 					continue;
+				}
 				if (_point_in_tri_xz(verts[idx], a, b, c, sign)) {
 					contains_point = true;
 					break;
@@ -234,6 +297,7 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 			}
 
 			if (!contains_point) {
+				best_ear_quality = q;
 				best_diag_len_sq = diag_len_sq;
 				best_ear_idx = i;
 			}
@@ -246,22 +310,38 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 			out_tris.push_back({ { i_prev, i_curr, i_next } });
 			rem.remove(best_ear_idx);
 		} else {
-			// Fallback: pick any remaining vertex with positive signed area (ignoring point-in-tri)
+			// Fallback: pick any remaining vertex with positive turn angle (ignoring point-in-tri)
 			// so we never emit an inverted/downward-facing triangle.
 			u32 fallback_idx = UINT32_MAX;
+			freal fallback_quality = static_cast<freal>(-1.0);
 			freal fallback_len_sq = FLT_MAX;
 			for (u32 i = 0; i < m; ++i) {
 				const ContourVert &a = verts[rem[(i + m - 1) % m]];
 				const ContourVert &b = verts[rem[i]];
 				const ContourVert &c = verts[rem[(i + 1) % m]];
-				if (_cross_2d_xz(a, b, c) * sign > static_cast<freal>(1e-6)) {
-					const freal dx = c.x - a.x;
-					const freal dz = c.z - a.z;
-					const freal d_sq = dx * dx + dz * dz;
-					if (d_sq < fallback_len_sq) {
-						fallback_len_sq = d_sq;
-						fallback_idx = i;
-					}
+
+				const freal abx = b.x - a.x, abz = b.z - a.z;
+				const freal bcx = c.x - b.x, bcz = c.z - b.z;
+				const freal lab = std::sqrt(abx * abx + abz * abz);
+				const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
+				if (lab <= static_cast<freal>(1e-6) || lbc <= static_cast<freal>(1e-6)) {
+					continue;
+				}
+				const freal corner_sin = (_cross_2d_xz(a, b, c) * sign) / (lab * lbc);
+				if (corner_sin <= static_cast<freal>(1e-6)) {
+					continue;
+				}
+
+				freal alt_dummy = 0;
+				const freal q = _tri_min_sin_and_alt_xz(a, b, c, sign, alt_dummy);
+				const freal dx = c.x - a.x;
+				const freal dz = c.z - a.z;
+				const freal d_sq = dx * dx + dz * dz;
+				if (q > fallback_quality + static_cast<freal>(1e-6) ||
+						(std::abs(q - fallback_quality) <= static_cast<freal>(1e-6) && d_sq < fallback_len_sq)) {
+					fallback_quality = q;
+					fallback_len_sq = d_sq;
+					fallback_idx = i;
 				}
 			}
 			if (fallback_idx != UINT32_MAX) {
@@ -274,7 +354,103 @@ void Baker::_triangulate_contour(const Vector<ContourVert> &verts, Vector<Tri> &
 	}
 
 	if (rem.size() == 3) {
-		out_tris.push_back({ { rem[0], rem[1], rem[2] } });
+		if (_cross_2d_xz(verts[rem[0]], verts[rem[1]], verts[rem[2]]) * sign > static_cast<freal>(1e-8)) {
+			out_tris.push_back({ { rem[0], rem[1], rem[2] } });
+		}
+	}
+}
+
+void Baker::_flip_edges_delaunay(const Vector<ContourVert> &verts, Vector<Tri> &tris, freal max_y_deviation) const {
+	if (tris.size() < 2) {
+		return;
+	}
+
+	freal area2 = 0;
+	for (u32 i = 0; i < verts.size(); ++i) {
+		const ContourVert &a = verts[i];
+		const ContourVert &b = verts[(i + 1) % verts.size()];
+		area2 += (a.x * b.z - b.x * a.z);
+	}
+	const freal sign = (area2 > 0) ? static_cast<freal>(1.0) : static_cast<freal>(-1.0);
+
+	auto make_edge = [](u32 u, u32 v) -> u64 {
+		return (static_cast<u64>(u) << 32) | static_cast<u64>(v);
+	};
+
+	struct EdgeHalf {
+		u32 tri;
+		u32 opp;
+	};
+
+	const u32 max_passes = tris.size() * 4;
+	for (u32 pass = 0; pass < max_passes; ++pass) {
+		bool flipped = false;
+
+		std::unordered_map<u64, EdgeHalf> edge_map;
+		edge_map.reserve(tris.size() * 3);
+		for (u32 t = 0; t < tris.size(); ++t) {
+			for (u32 k = 0; k < 3; ++k) {
+				const u32 u = tris[t].v[k];
+				const u32 v = tris[t].v[(k + 1) % 3];
+				edge_map[make_edge(u, v)] = { t, (k + 2) % 3 };
+			}
+		}
+
+		for (u32 t0 = 0; t0 < tris.size(); ++t0) {
+			for (u32 k0 = 0; k0 < 3; ++k0) {
+				const u32 u = tris[t0].v[k0];
+				const u32 v = tris[t0].v[(k0 + 1) % 3];
+				const u32 a = tris[t0].v[(k0 + 2) % 3];
+
+				auto it = edge_map.find(make_edge(v, u));
+				if (it == edge_map.end()) {
+					continue; // Boundary / portal / tile-seam edge: never flip
+				}
+				const u32 t1 = it->second.tri;
+				if (t1 <= t0) {
+					continue;
+				}
+				const u32 d = tris[t1].v[it->second.opp];
+				if (a == d) {
+					continue;
+				}
+
+				freal alt_dummy = 0;
+				const freal old_q = MIN(
+						_tri_min_sin_and_alt_xz(verts[a], verts[u], verts[v], sign, alt_dummy),
+						_tri_min_sin_and_alt_xz(verts[d], verts[v], verts[u], sign, alt_dummy));
+				const freal new_q0 = _tri_min_sin_and_alt_xz(verts[a], verts[u], verts[d], sign, alt_dummy);
+				const freal new_q1 = _tri_min_sin_and_alt_xz(verts[d], verts[v], verts[a], sign, alt_dummy);
+				const freal new_q = MIN(new_q0, new_q1);
+
+				// Hysteresis (1e-5) prevents flip ping-pong on co-circular quads (e.g. rectangles)
+				if (new_q <= old_q + static_cast<freal>(1e-5)) {
+					continue;
+				}
+
+				// Preserve 3D slope creases: only flip if the quad stays coplanar
+				Vector<u32> quad;
+				quad.push_back(a);
+				quad.push_back(u);
+				quad.push_back(d);
+				quad.push_back(v);
+				if (!_is_poly_coplanar(quad, verts, max_y_deviation)) {
+					continue;
+				}
+
+				tris[t0] = { { a, u, d } };
+				tris[t1] = { { d, v, a } };
+				flipped = true;
+				break;
+			}
+			if (flipped) {
+				break;
+			}
+		}
+
+		if (!flipped) {
+			break;
+		}
 	}
 }
 
@@ -284,7 +460,16 @@ bool Baker::_is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert
 		const ContourVert &a = verts[poly[(i + n - 1) % n]];
 		const ContourVert &b = verts[poly[i]];
 		const ContourVert &c = verts[poly[(i + 1) % n]];
-		if (_cross_2d_xz(a, b, c) * sign <= 1e-5) {
+
+		const freal abx = b.x - a.x, abz = b.z - a.z;
+		const freal bcx = c.x - b.x, bcz = c.z - b.z;
+		const freal lab = std::sqrt(abx * abx + abz * abz);
+		const freal lbc = std::sqrt(bcx * bcx + bcz * bcz);
+		if (lab <= static_cast<freal>(1e-6) || lbc <= static_cast<freal>(1e-6)) {
+			return false;
+		}
+		const freal sin_turn = (_cross_2d_xz(a, b, c) * sign) / (lab * lbc);
+		if (sin_turn <= static_cast<freal>(1.5e-3)) {
 			return false;
 		}
 	}
@@ -292,8 +477,9 @@ bool Baker::_is_poly_convex_xz(const Vector<u32> &poly, const Vector<ContourVert
 }
 
 bool Baker::_is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert> &verts, freal max_y_deviation) const {
-	if (poly.size() <= 3)
+	if (poly.size() <= 3) {
 		return true;
+	}
 
 	const freal cell_size = parameters.voxel_cell_size;
 	const ContourVert &p0 = verts[poly[0]];
@@ -307,8 +493,9 @@ bool Baker::_is_poly_coplanar(const Vector<u32> &poly, const Vector<ContourVert>
 	freal ny = uz * vx - ux * vz;
 	freal nz = ux * vy - uy * vx;
 	const freal len = std::sqrt(nx * nx + ny * ny + nz * nz);
-	if (len <= static_cast<freal>(1e-8) || std::abs(ny) <= static_cast<freal>(1e-5) * len)
+	if (len <= static_cast<freal>(1e-8) || std::abs(ny) <= static_cast<freal>(1e-5) * len) {
 		return false;
+	}
 	nx /= len;
 	ny /= len;
 	nz /= len;
@@ -330,8 +517,9 @@ void Baker::_merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const 
 		u32 max_verts_per_poly, freal max_y_deviation,
 		Vector<Vector<u32>> &out_polys) const {
 	out_polys.clear();
-	if (tris.is_empty())
+	if (tris.is_empty()) {
 		return;
+	}
 
 	freal area2 = 0;
 	for (u32 i = 0; i < verts.size(); ++i) {
@@ -339,7 +527,7 @@ void Baker::_merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const 
 		const ContourVert &b = verts[(i + 1) % verts.size()];
 		area2 += (a.x * b.z - b.x * a.z);
 	}
-	const freal sign = (area2 > 0) ? 1.0 : -1.0;
+	const freal sign = (area2 > 0) ? static_cast<freal>(1.0) : static_cast<freal>(-1.0);
 
 	for (u32 i = 0; i < tris.size(); ++i) {
 		Vector<u32> p;
@@ -349,8 +537,9 @@ void Baker::_merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const 
 		out_polys.push_back(p);
 	}
 
-	if (max_verts_per_poly <= 3)
+	if (max_verts_per_poly <= 3) {
 		return;
+	}
 
 	while (true) {
 		freal best_edge_len_sq = -1.0;
@@ -361,8 +550,9 @@ void Baker::_merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const 
 			const Vector<u32> &pa = out_polys[i];
 			for (u32 j = i + 1; j < out_polys.size(); ++j) {
 				const Vector<u32> &pb = out_polys[j];
-				if (pa.size() + pb.size() - 2 > max_verts_per_poly)
+				if (pa.size() + pb.size() - 2 > max_verts_per_poly) {
 					continue;
+				}
 
 				for (u32 ea = 0; ea < pa.size(); ++ea) {
 					const u32 u = pa[ea];
@@ -398,8 +588,9 @@ void Baker::_merge_tris_to_convex_polys(const Vector<ContourVert> &verts, const 
 			}
 		}
 
-		if (best_pa == UINT32_MAX)
+		if (best_pa == UINT32_MAX) {
 			break;
+		}
 
 		const Vector<u32> &pa = out_polys[best_pa];
 		const Vector<u32> &pb = out_polys[best_pb];
@@ -456,16 +647,19 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 
 	for (u32 c = 0; c < contours.size(); ++c) {
 		const Vector<ContourVert> &cverts = contours[c].verts;
-		if (cverts.size() < 3)
+		if (cverts.size() < 3) {
 			continue;
+		}
 
 		_triangulate_contour(cverts, tris);
+		_flip_edges_delaunay(cverts, tris, max_y_deviation);
 		_merge_tris_to_convex_polys(cverts, tris, max_verts_per_poly, max_y_deviation, local_polys);
 
 		for (u32 p = 0; p < local_polys.size(); ++p) {
 			const Vector<u32> &poly = local_polys[p];
-			if (poly.size() < 3)
+			if (poly.size() < 3) {
 				continue;
+			}
 
 			const u32 first_index = out_mesh.poly_verts.size();
 			const u32 cvert_count = cverts.size();
@@ -525,8 +719,9 @@ void Baker::_build_tile_polygons(NavMeshData &out_mesh,
 
 void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, freal max_y_deviation) {
 	const u32 n = contour.verts.size();
-	if (n <= 3)
+	if (n <= 3) {
 		return;
+	}
 
 	Vector<bool> keep;
 	keep.resize(n);
@@ -579,10 +774,12 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 
 	// 2. Iterative RDP subdivision between consecutive kept anchors
 	auto less_cv = [](const ContourVert &a, const ContourVert &b) -> bool {
-		if (a.x != b.x)
+		if (a.x != b.x) {
 			return a.x < b.x;
-		if (a.z != b.z)
+		}
+		if (a.z != b.z) {
 			return a.z < b.z;
+		}
 		return a.y < b.y;
 	};
 	constexpr freal TIE_EPS = static_cast<freal>(1e-6);
@@ -593,8 +790,9 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 	while (added) {
 		added = false;
 		u32 i = 0;
-		while (i < n && !keep[i])
+		while (i < n && !keep[i]) {
 			++i;
+		}
 		const u32 first_anchor = i;
 
 		u32 curr = first_anchor;
@@ -643,8 +841,9 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 		while (added) {
 			added = false;
 			u32 i = 0;
-			while (i < n && !keep[i])
+			while (i < n && !keep[i]) {
 				++i;
+			}
 			const u32 first_anchor = i;
 
 			u32 curr = first_anchor;
@@ -712,11 +911,13 @@ void Baker::_simplify_contour(RegionContour &contour, freal max_error_voxels, fr
 		u32 best_idx = UINT32_MAX;
 		bool best_is_wall = false;
 		for (u32 i = 0; i < n; ++i) {
-			if (keep[i])
+			if (keep[i]) {
 				continue;
+			}
 			const bool is_wall = (contour.verts[i].neighbor_reg == 0);
-			if (best_is_wall && !is_wall)
+			if (best_is_wall && !is_wall) {
 				continue;
+			}
 			freal d_sq = 0, y_err = 0;
 			_point_segment_error_xz_y(contour.verts[i], simplified[0], simplified[1], d_sq, y_err);
 			const freal score = d_sq + y_err * y_err;
@@ -1030,8 +1231,9 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 		// Cardinal neighbors (cost 1.0)
 		for (int dir = 0; dir < 4; ++dir) {
 			const u32 n_idx = s.con[dir];
-			if (n_idx == UINT32_MAX)
+			if (n_idx == UINT32_MAX) {
 				continue;
+			}
 
 			const freal ndist = curr.dist + 1.0f;
 			if (ndist < erode_radius_voxels && ndist < dist_grid[n_idx]) {
@@ -1048,8 +1250,9 @@ void Baker::_erode_walkable_area(freal erode_radius_voxels, bool is_ceiling) {
 
 			for (int p : perps) {
 				const u32 diag_idx = open_spans[n_idx].con[p];
-				if (diag_idx == UINT32_MAX)
+				if (diag_idx == UINT32_MAX) {
 					continue;
+				}
 
 				const freal ddist = curr.dist + DIAG_COST;
 				if (ddist < erode_radius_voxels && ddist < dist_grid[diag_idx]) {
@@ -1143,8 +1346,9 @@ void Baker::_build_regions_monotone() {
 								}
 							}
 						}
-						if (!can_merge)
+						if (!can_merge) {
 							break;
+						}
 					}
 				}
 
@@ -1343,8 +1547,9 @@ void Baker::_bake_tri(Tile &r_tile, const FPoint3 p_c[3]) {
 }
 
 u32 Baker::_clip_plane(const FPoint3 *in_v, u32 in_n, FPoint3 *out_v, i32 axis, freal limit, bool keep_greater) const {
-	if (in_n == 0)
+	if (in_n == 0) {
 		return 0;
+	}
 	u32 out_n = 0;
 
 	FPoint3 prev = in_v[in_n - 1];
@@ -1395,8 +1600,9 @@ void Baker::_bake_voxel(u32 x, u32 y, const TriVoxelCache &tri) {
 	count = _clip_plane(buf_b, count, buf_a, 2, cell_z, true);
 	count = _clip_plane(buf_a, count, buf_b, 2, cell_z + 1.0f, false);
 
-	if (count == 0)
+	if (count == 0) {
 		return;
+	}
 
 	// 3. Extract exact Y min and max inside this voxel column
 	freal y_min = buf_b[0].y;
@@ -1564,9 +1770,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
 	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);
 
-	// Prevent artefacts by scaling max y deviation according to the step size.
-	//parameters.max_y_deviation = parameters.max_climb * 0.6;
-
 	// Use separate bake parameters for ceiling, as ceilings are only used
 	// for ray casting upward to find the ceiling height, so they can have abrupt changes,
 	// and should not be eroded.
@@ -1700,7 +1903,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 					_simplify_contour(contours[i], curr_parameters.contour_max_error_voxels, curr_parameters.max_y_deviation);
 				}
 
-				// Triangulate, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
+				// Triangulate, flip diagonals, merge into max-6-gon convex polys, transform to world space, and weld into r_out_mesh
 				// Note: tile.rect.pos.x and tile.rect.pos.y must be the world X and Z origin of the inner 128x128 core
 				_build_tile_polygons(
 						is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh,
