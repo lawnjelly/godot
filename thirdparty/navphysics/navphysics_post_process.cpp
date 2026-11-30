@@ -107,8 +107,9 @@ bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_
 		}
 	}
 
-	if (bad_count > 0) {
-		log(String("[Validate:") + p_stage + "] TOTAL bad polys: " + bad_count);
+	//if (bad_count > 0) {
+	{
+		log(String("[Validate:") + p_stage + "] TOTAL polys : " + p_mesh.polys.size() + ", TOTAL bad polys: " + bad_count);
 	}
 	return bad_count == 0;
 }
@@ -629,8 +630,8 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 		}
 	}
 
-	// 2. Safely prune any remaining small border nubs or isolated micro-islands
-	// (only if shared edges form <= 1 contiguous arc and >= 1 edge is on an outer border).
+	// 2. Safely prune only isolated micro-islands (0 shared edges) or dead-end
+	// single-edge border nubs (1 shared edge). Never prune polygons with 2+ shared edges.
 	bool removed_any = true;
 	while (removed_any) {
 		removed_any = false;
@@ -650,26 +651,16 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 
 			const Vector<Baker::NavPolyVert> &poly = polys[p];
 			const u32 m = poly.size();
-			Vector<bool> shared;
-			shared.resize(m);
-			bool any_unshared = false;
+			u32 shared_edges = 0;
 			for (u32 k = 0; k < m; ++k) {
 				const u32 u = poly[k].vert;
 				const u32 v = poly[(k + 1) % m].vert;
-				shared[k] = (directed_edges.count(_make_edge_key(v, u)) != 0);
-				if (!shared[k]) {
-					any_unshared = true;
+				if (directed_edges.count(_make_edge_key(v, u)) != 0) {
+					shared_edges++;
 				}
 			}
 
-			u32 shared_arcs = 0;
-			for (u32 k = 0; k < m; ++k) {
-				if (shared[k] && !shared[(k + m - 1) % m]) {
-					shared_arcs++;
-				}
-			}
-
-			if (shared_arcs == 0 || (shared_arcs == 1 && any_unshared)) {
+			if (shared_edges <= 1) {
 				polys.remove(p);
 				removed_any = true;
 				break;
