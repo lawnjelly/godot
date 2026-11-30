@@ -260,4 +260,220 @@ f32 Math::get_adjusted_friction(f32 p_friction, u32 p_tps) {
 */
 }
 
+Math::U128 Math::U128::mul_u64(u64 p_a, u64 p_b) {
+#if defined(__SIZEOF_INT128__)
+	const unsigned __int128 prod = static_cast<unsigned __int128>(p_a) * static_cast<unsigned __int128>(p_b);
+	return U128(static_cast<u64>(prod), static_cast<u64>(prod >> 64));
+#else
+	const u64 a_lo = p_a & 0xFFFFFFFFULL;
+	const u64 a_hi = p_a >> 32;
+	const u64 b_lo = p_b & 0xFFFFFFFFULL;
+	const u64 b_hi = p_b >> 32;
+
+	const u64 p0 = a_lo * b_lo;
+	const u64 p1 = a_lo * b_hi;
+	const u64 p2 = a_hi * b_lo;
+	const u64 p3 = a_hi * b_hi;
+
+	const u64 mid = (p0 >> 32) + (p1 & 0xFFFFFFFFULL) + (p2 & 0xFFFFFFFFULL);
+	return U128(
+			(p0 & 0xFFFFFFFFULL) | (mid << 32),
+			p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32));
+#endif
+}
+
+u64 Math::isqrt64(u64 p_v) {
+	if (p_v == 0) {
+		return 0;
+	}
+	u64 res = 0;
+	u64 bit = 1ULL << 62;
+	while (bit > p_v) {
+		bit >>= 2;
+	}
+	while (bit != 0) {
+		if (p_v >= res + bit) {
+			p_v -= res + bit;
+			res = (res >> 1) + bit;
+		} else {
+			res >>= 1;
+		}
+		bit >>= 2;
+	}
+	return res;
+}
+
+u64 Math::isqrt128(const U128 &p_v) {
+	if (p_v.is_zero()) {
+		return 0;
+	}
+	U128 rem = p_v;
+	U128 res(0, 0);
+	U128 bit(0, 1ULL << 62);
+	while (bit > rem) {
+		bit = bit >> 2;
+	}
+	while (!bit.is_zero()) {
+		const U128 trial = res + bit;
+		if (rem >= trial) {
+			rem = rem - trial;
+			res = (res >> 1) + bit;
+		} else {
+			res = res >> 1;
+		}
+		bit = bit >> 2;
+	}
+	return res.lo;
+}
+
+static void _mul_u128_256(const Math::U128 &p_a, const Math::U128 &p_b, u64 r_out[4]) {
+	const Math::U128 p00 = Math::U128::mul_u64(p_a.lo, p_b.lo);
+	const Math::U128 p01 = Math::U128::mul_u64(p_a.lo, p_b.hi);
+	const Math::U128 p10 = Math::U128::mul_u64(p_a.hi, p_b.lo);
+	const Math::U128 p11 = Math::U128::mul_u64(p_a.hi, p_b.hi);
+
+	r_out[0] = p00.lo;
+
+	u64 c1 = 0;
+	const u64 s1 = p00.hi + p01.lo;
+	if (s1 < p00.hi) {
+		c1++;
+	}
+	const u64 s1b = s1 + p10.lo;
+	if (s1b < s1) {
+		c1++;
+	}
+	r_out[1] = s1b;
+
+	u64 c2 = 0;
+	const u64 s2 = p01.hi + p10.hi;
+	if (s2 < p01.hi) {
+		c2++;
+	}
+	const u64 s2b = s2 + p11.lo;
+	if (s2b < s2) {
+		c2++;
+	}
+	const u64 s2c = s2b + c1;
+	if (s2c < s2b) {
+		c2++;
+	}
+	r_out[2] = s2c;
+	r_out[3] = p11.hi + c2;
+}
+
+int Math::mul_cmp_u128(const U128 &p_a, const U128 &p_b, const U128 &p_c, const U128 &p_d) {
+	u64 ab[4];
+	u64 cd[4];
+	_mul_u128_256(p_a, p_b, ab);
+	_mul_u128_256(p_c, p_d, cd);
+	for (i32 i = 3; i >= 0; --i) {
+		if (ab[i] != cd[i]) {
+			return (ab[i] < cd[i]) ? -1 : 1;
+		}
+	}
+	return 0;
+}
+
+Math::U128 Math::abs_dot3_128(i64 p_ax, i64 p_ay, i64 p_az, i64 p_bx, i64 p_by, i64 p_bz) {
+	const i64 a[3] = { p_ax, p_ay, p_az };
+	const i64 b[3] = { p_bx, p_by, p_bz };
+	U128 pos_sum(0, 0);
+	U128 neg_sum(0, 0);
+
+	for (u32 k = 0; k < 3; ++k) {
+		if (a[k] == 0 || b[k] == 0) {
+			continue;
+		}
+		const U128 mag = U128::mul_u64(uabs64(a[k]), uabs64(b[k]));
+		const bool neg = (a[k] < 0) != (b[k] < 0);
+		if (neg) {
+			neg_sum = neg_sum + mag;
+		} else {
+			pos_sum = pos_sum + mag;
+		}
+	}
+
+	return (pos_sum >= neg_sum) ? (pos_sum - neg_sum) : (neg_sum - pos_sum);
+}
+
+u32 Math::sin_to_sq_q30(freal p_sin) {
+	const f64 s = (p_sin < 0) ? -static_cast<f64>(p_sin) : static_cast<f64>(p_sin);
+	if (s >= 1.0) {
+		return static_cast<u32>(NP_Q30_ONE);
+	}
+	const f64 sq = s * s * static_cast<f64>(NP_Q30_ONE);
+	return static_cast<u32>(sq + 0.5);
+}
+
+u32 Math::cos_deg_to_sq_q30(freal p_degrees) {
+	if (p_degrees <= 0) {
+		return static_cast<u32>(NP_Q30_ONE);
+	}
+	if (p_degrees >= 90) {
+		return 0;
+	}
+	const f64 c = ::cos(static_cast<f64>(p_degrees) * (NP_PI / 180.0));
+	const f64 sq = c * c * static_cast<f64>(NP_Q30_ONE);
+	return static_cast<u32>(sq + 0.5);
+}
+
+int Math::compare_sin_turn(i64 p_cross_a, u64 p_len1_sq_a, u64 p_len2_sq_a,
+		i64 p_cross_b, u64 p_len1_sq_b, u64 p_len2_sq_b) {
+	const bool valid_a = (p_len1_sq_a > 0) && (p_len2_sq_a > 0);
+	const bool valid_b = (p_len1_sq_b > 0) && (p_len2_sq_b > 0);
+	if (!valid_a || !valid_b) {
+		if (valid_a == valid_b) {
+			return 0;
+		}
+		return valid_a ? 1 : -1;
+	}
+
+	const int sign_a = (p_cross_a > 0) ? 1 : ((p_cross_a < 0) ? -1 : 0);
+	const int sign_b = (p_cross_b > 0) ? 1 : ((p_cross_b < 0) ? -1 : 0);
+	if (sign_a != sign_b) {
+		return (sign_a < sign_b) ? -1 : 1;
+	}
+	if (sign_a == 0) {
+		return 0;
+	}
+
+	const u64 abs_ca = uabs64(p_cross_a);
+	const u64 abs_cb = uabs64(p_cross_b);
+	const U128 c_sq_a = U128::mul_u64(abs_ca, abs_ca);
+	const U128 c_sq_b = U128::mul_u64(abs_cb, abs_cb);
+	const U128 p_a = U128::mul_u64(p_len1_sq_a, p_len2_sq_a);
+	const U128 p_b = U128::mul_u64(p_len1_sq_b, p_len2_sq_b);
+
+	const int mag_cmp = mul_cmp_u128(c_sq_a, p_b, c_sq_b, p_a);
+	return (sign_a > 0) ? mag_cmp : -mag_cmp;
+}
+
+bool Math::sin_turn_greater_than(i64 p_cross, u64 p_len1_sq, u64 p_len2_sq,
+		bool p_thresh_negative, u32 p_thresh_sq_q30) {
+	if (p_len1_sq == 0 || p_len2_sq == 0) {
+		return false;
+	}
+	if (!p_thresh_negative) {
+		if (p_cross <= 0) {
+			return false;
+		}
+		if (p_thresh_sq_q30 == 0) {
+			return true;
+		}
+		const u64 abs_c = uabs64(p_cross);
+		const U128 c_sq = U128::mul_u64(abs_c, abs_c);
+		const U128 prod = U128::mul_u64(p_len1_sq, p_len2_sq);
+		return mul_cmp_u128(c_sq, U128::from_u64(NP_Q30_ONE), prod, U128::from_u64(p_thresh_sq_q30)) > 0;
+	} else {
+		if (p_cross >= 0) {
+			return true;
+		}
+		const u64 abs_c = uabs64(p_cross);
+		const U128 c_sq = U128::mul_u64(abs_c, abs_c);
+		const U128 prod = U128::mul_u64(p_len1_sq, p_len2_sq);
+		return mul_cmp_u128(c_sq, U128::from_u64(NP_Q30_ONE), prod, U128::from_u64(p_thresh_sq_q30)) < 0;
+	}
+}
+
 } // namespace NavPhysics

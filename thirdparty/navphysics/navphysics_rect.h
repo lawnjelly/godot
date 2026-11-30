@@ -20,7 +20,16 @@ struct [[nodiscard]] IRect2 {
 		position.zero();
 		size.zero();
 	}
-
+	
+	static IRect2 from_inclusive_points(const IPoint2 &p_min, const IPoint2 &p_max) {
+		return IRect2(p_min, (p_max - p_min) + IPoint2(1, 1));
+	}
+	bool intersects_inclusive_rect(const IPoint2 &p_min, const IPoint2 &p_max) const {
+		const IPoint2 e = end();
+		return (p_min.x < e.x) && (p_max.x >= position.x) &&
+				(p_min.y < e.y) && (p_max.y >= position.y);
+	}	
+	
 	// Exclusive.
 	bool clamp_from_zero(const IPoint2 &p_max_size) {
 		if (position.x < 0) {
@@ -421,6 +430,10 @@ struct [[nodiscard]] AABB {
 
 		return true;
 	}
+	
+	freal get_max_extent() const {
+		return MAX(size.x, MAX(size.y, size.z));
+	}	
 };
 
 } // namespace NavPhysics
