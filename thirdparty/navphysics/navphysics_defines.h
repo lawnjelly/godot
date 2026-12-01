@@ -59,6 +59,9 @@ enum class WallConnectionType : u8 {
 	WALL_CONN_MAX
 };
 
+// IMPORTANT.
+// JUMP UP edge - is an edge that you can jump from THIS edge.
+// JUMP DOWN edge - is an edge that you can jump down FROM.
 enum class EdgeFlags : u8 {
 	EDGE_NONE = 0,
 	EDGE_JUMP_DOWN = 1 << 0,

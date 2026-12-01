@@ -17,22 +17,14 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 	data.wall_jump_info.resize(r_mesh.get_num_walls());
 	data.wall_jump_info.fill(UINT32_MAX);
 
-	//	for (u32 n = 0; n < r_mesh.get_num_polys(); n++) {
-	//		r_mesh.get_poly_extra(n).jump_poly = UINT32_MAX;
-	//	}
-
 	// Find all walls that are connecting walls.
 	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
-		//if (r_mesh.is_external_connecting_wall(n)) {
 		if (r_mesh.is_link_internal_up_or_down(n) || r_mesh.is_link_external(n)) {
 			find_wall_jumps(r_mesh, n);
 		}
 	}
 
 	// Finalize the jumps.
-	//r_mesh.jump_data.wall_jump_info.resize(r_mesh.get_num_walls());
-	//r_mesh.jump_data.wall_jump_info.fill(UINT32_MAX);
-
 	for (u32 w = 0; w < data.wall_jump_info.size(); w++) {
 		u32 jump_info_id = data.wall_jump_info[w];
 		if (jump_info_id != UINT32_MAX) {
@@ -88,6 +80,7 @@ void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_to) {
 	// First ensure that both polys are marked for internal connection.
 	// IS THIS NECESSARY?
+	/*
 	if (r_mesh.is_link_hard(p_wall_id_from)) {
 		r_mesh._links[p_wall_id_from] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
@@ -95,16 +88,20 @@ void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_t
 	if (r_mesh.is_link_hard(p_wall_id_to)) {
 		r_mesh._links[p_wall_id_to] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
+	*/
 	////////////////////////////
-
+	
+	// If there is no jump info for this wall, create one.
 	if (data.wall_jump_info[p_wall_id_from] == UINT32_MAX) {
 		data.wall_jump_info[p_wall_id_from] = data.jump_infos.size();
 		data.jump_infos.resize(data.jump_infos.size() + 1);
 	}
-
+	
+	// Get the relevant jump info for this wall.
 	u32 jump_info_id = data.wall_jump_info[p_wall_id_from];
 	JumpInfo &jump_info = data.jump_infos[jump_info_id];
-
+	
+	// Add the jump TO if it isn't already present.
 	if (jump_info.to_wall_id.find(p_wall_id_to) == -1) {
 		jump_info.to_wall_id.push_back(p_wall_id_to);
 	}
