@@ -97,6 +97,8 @@ private:
 		FPoint3 pending_jump_world;
 		freal max_step_up = 0.5;
 		freal max_drop_down = 1.0;
+		
+		i32 fp_max_step_up = 0;
 	} data;
 
 public:
@@ -157,6 +159,8 @@ public:
 	
 	void set_max_step_up(freal p_value) {data.max_step_up = p_value;}
 	freal get_max_step_up() const {return data.max_step_up;}
+	void set_fp_max_step_up(i32 p_max) {data.fp_max_step_up = p_max;}
+	i32 get_fp_max_step_up() const {return data.fp_max_step_up;}
 	
 	void set_max_drop_down(freal p_value) {data.max_drop_down = p_value;}
 	freal get_max_drop_down() const {return data.max_drop_down;}

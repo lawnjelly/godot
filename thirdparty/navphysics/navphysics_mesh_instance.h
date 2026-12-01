@@ -62,6 +62,9 @@ class MeshInstance {
 	
 	// not used currently
 	void refresh_agent_local_velocity_from_world_space(Agent &r_agent, const FPoint3 &p_vel_world) const;
+	
+	u32 _calculate_agent_radius_in_mesh_units(freal p_radius) const;
+	
 public:
 	const Mesh &get_mesh() const;
 	Vector<Vector<np_handle>> &get_poly_block_lists() {return _poly_block_lists;}
@@ -72,7 +75,7 @@ public:
 	freal get_scale_world_space_to_local_fixed_point() const {return _scale_world_space_to_local_fixed_point;}
 
 	bool _iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r_move_info, freal &r_distance);
-	u32 calculate_agent_radius_in_mesh_units(freal p_radius) const;
+	void prepare_agent_for_this_mesh_instance(Agent &r_agent) const;
 
 	void refresh_agent_world_space_position(Agent &r_agent, bool p_remake_pos) const;
 

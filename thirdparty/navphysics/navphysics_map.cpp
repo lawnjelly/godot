@@ -428,7 +428,7 @@ bool Map::find_any_mesh(Agent &r_agent) const {
 	
 	// Set the agent to the new mesh.
 	r_agent.set_mesh_instance_id(mi->get_id());
-	r_agent.radius_mesh_units = mi->calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
+	mi->prepare_agent_for_this_mesh_instance(r_agent);
 	
 	// Choose a poly.
 	mi->find_last_ditch_poly(r_agent, world_pos);
@@ -523,7 +523,7 @@ bool Map::jump_to_new_mesh(Agent &r_agent, const FPoint3 &p_world_pos, u32 p_ign
 	if (r_agent.get_mesh_instance_id() != UINT32_MAX) {
 		// Make sure we keep the mesh unit radius up to date when changing mesh.
 		MeshInstance &meshi = g_world.get_mesh_instance(r_agent.get_mesh_instance_id());
-		r_agent.radius_mesh_units = meshi.calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
+		meshi.prepare_agent_for_this_mesh_instance(r_agent);
 		return true;
 	}
 
@@ -756,8 +756,7 @@ void Map::body_teleport_to_agent_status_jump_target(Agent &r_agent, u32 p_agent_
 	//r_agent.set_jump_velocity(AgentStatus::jump_target_jump_vel);
 
 	MeshInstance &meshi = g_world.get_mesh_instance(r_agent.get_mesh_instance_id());
-	//const Mesh &mesh = meshi.get_mesh();
-	r_agent.radius_mesh_units = meshi.calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
+	meshi.prepare_agent_for_this_mesh_instance(r_agent);
 
 	// Compare the result of the world space velocity.
 	// If the mesh instance has rotated since the jump, we will use

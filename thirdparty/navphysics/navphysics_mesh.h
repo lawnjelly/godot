@@ -497,7 +497,7 @@ private:
 
 	JumpWithinMeshResult jump_within_mesh(Agent &r_agent, u32 p_source_wall_id, const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 
-	bool _can_jump_to_wall(u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const;
+	bool _can_jump_to_wall(const Agent &p_agent, u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const;
 	bool move_to_new_mesh(const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const;
 	bool bounce_on_wall(u32 p_wall_id, IPoint2 &r_vel, float &r_momentum) const;
 

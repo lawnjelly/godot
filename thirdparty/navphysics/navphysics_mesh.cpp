@@ -1223,7 +1223,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		IPoint3 local_jump_dest = IPoint3::from(jump_dest);
 
 		// When we cross the jump wall we will be defined by a hug wall and a fraction.
-		if (_can_jump_to_wall(dest_wall_id, from3, local_jump_dest)) {
+		if (_can_jump_to_wall(r_agent, dest_wall_id, from3, local_jump_dest)) {
 			u64 jump_distance = (local_jump_dest.xz() - from3.xz()).length_squared();
 
 			if (jump_distance < best_jump_distance) {
@@ -1241,8 +1241,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 		// OR within step up distance, if on the ground.
 		if (!allow && r_agent.is_on_floor()) {
-			i32 max_step_up_fp = dist_float_to_fixed_point(r_agent.get_max_step_up());
-			if (-height_diff <= max_step_up_fp) {
+			if (-height_diff <= r_agent.get_fp_max_step_up()) {
 				allow = true;
 			}
 		}
@@ -1299,7 +1298,7 @@ i32 Mesh::_estimate_height_after_ledge_jump(const Agent &p_agent, i32 p_agent_he
 }
 
 // If we can jump to a wall, we calculate the wall fraction as a destination.
-bool Mesh::_can_jump_to_wall(u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const {
+bool Mesh::_can_jump_to_wall(const Agent &p_agent, u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 &p_to) const {
 	//IPoint2 to = p_to;
 	IPoint2 pt_hit;
 	if (wall_segments_find_intersect(p_dest_wall_id, p_from.xz(), p_to.xz(), pt_hit)) {
@@ -1315,7 +1314,15 @@ bool Mesh::_can_jump_to_wall(u32 p_dest_wall_id, const IPoint3 &p_from, IPoint3 
 
 		if (height_change > 0) {
 			// Needs to be jumping unless it is a drop.
-			//return CanJumpToWallResult::NEEDS_JUMP;
+			if (p_agent.is_on_floor()) {
+				// Allow step up.
+				if ((height_change - p_agent.get_fp_max_step_up()) > 0) {
+					return false;
+				}
+
+			} else {
+				return false;
+			}
 #if 0
 			if (p_on_floor) {
 				//log("\tjump wall needs jump");

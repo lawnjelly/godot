@@ -683,7 +683,13 @@ void MeshInstance::iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 	// r_agent.fvel = mesh.fixed_point_vel_to_float(r_agent.vel);
 }
 
-u32 MeshInstance::calculate_agent_radius_in_mesh_units(freal p_radius) const {
+void MeshInstance::prepare_agent_for_this_mesh_instance(Agent &r_agent) const
+{
+	r_agent.radius_mesh_units = _calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
+	r_agent.set_fp_max_step_up(get_mesh().dist_float_to_fixed_point(r_agent.get_max_step_up()));
+}
+
+u32 MeshInstance::_calculate_agent_radius_in_mesh_units(freal p_radius) const {
 	NP_DEV_ASSERT(p_radius >= 0);
 
 	// First transform the world space radius into mesh instance space.
@@ -738,12 +744,14 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 			r_agent.floor_height = mesh.find_height_on_poly_plane(r_agent.get_poly_id(), r_agent.get_pos().xz());
 		}
 	} else {
+#if 0
 		// Calculate the new floor height based on the jump poly destination.
 		const Wall &jump_wall = mesh.get_wall(r_agent.jump_link_wall_id);
 
 		NP_DEV_ASSERT(jump_wall.poly_id != UINT32_MAX);
 		r_agent.floor_height = mesh.find_height_on_poly_plane(jump_wall.poly_id, r_agent.get_pos().xz());
 		return;
+#endif
 	}
 
 	// Keep the agent height updated if we are jumping.
@@ -1261,6 +1269,12 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 		ag.jump_link_wall_id = AgentStatus::jump_wall_id;
 		ag.jump_link_target_pos = AgentStatus::jump_target_wall_pos;
 		ag.force_off_floor();
+		
+		// New. Once we enter a jump link, don't allow our height to fall below the transition height.
+		// It is now the new supporting structure from below.
+		// This prevents agents falling below this floor, then instantly snapping when they reach the jump
+		// target position.
+		ag.floor_height = ag.jump_link_target_pos.y;
 
 #ifdef NP_DEV_ENABLED
 		// Set debug position for client.
