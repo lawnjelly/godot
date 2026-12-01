@@ -553,8 +553,12 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 	if (AgentStatus::is_in_jump_link()) {
 		return;
 	}
-
-	u32 new_poly_id = mesh.find_best_poly_within(r_agent.get_pos(), r_agent.get_max_drop_down(), r_agent.get_max_step_up());
+	
+	// This look upward isn't the same as step up (which is used to allow agents to easily step up through jump links
+	// without jumping).
+	// We are just using something reasonable based on the agent dimensions (for now).
+	freal step_up = MAX(r_agent.collision_radius, r_agent.collision_height * (freal) 0.5f);
+	u32 new_poly_id = mesh.find_best_poly_within(r_agent.get_pos(), r_agent.get_max_drop_down(), step_up);
 
 	// Reset the suggested poly id, as it can be used only once.
 	AgentStatus::suggested_poly_id = UINT32_MAX;

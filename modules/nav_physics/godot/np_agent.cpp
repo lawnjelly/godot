@@ -644,6 +644,9 @@ void NPAgent::_update_params() {
 	agent->set_yaw_movement_restriction(data.params[PARAM_YAW_MOVEMENT_RESTRICTION], false);
 	agent->set_yaw_movement_restriction(data.params[PARAM_AIR_YAW_MOVEMENT_RESTRICTION], true);
 
+	agent->set_max_step_up(data.params[PARAM_MAX_STEP_UP]);
+	agent->set_max_drop_down(data.params[PARAM_MAX_DROP_DOWN]);
+
 	//#undef NPAGENT_LINEAR_ADJUSTMENT
 	//#undef NPAGENT_EXP_ADJUSTMENT
 }

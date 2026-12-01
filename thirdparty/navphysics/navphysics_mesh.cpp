@@ -1236,7 +1236,16 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	if (best_jump_wall != UINT32_MAX) {
 		// The agent must be higher than the jump link in order to be able to traverse.
-		bool allow = best_local_jump_dest.y <= agent_height;
+		i32 height_diff = agent_height - best_local_jump_dest.y;
+		bool allow = height_diff >= 0;
+
+		// OR within step up distance, if on the ground.
+		if (!allow && r_agent.is_on_floor()) {
+			i32 max_step_up_fp = dist_float_to_fixed_point(r_agent.get_max_step_up());
+			if (-height_diff <= max_step_up_fp) {
+				allow = true;
+			}
+		}
 
 		/*
 		if (!allow && !r_info.on_floor)
