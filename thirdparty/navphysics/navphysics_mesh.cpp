@@ -1224,7 +1224,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 		// When we cross the jump wall we will be defined by a hug wall and a fraction.
 		if (_can_jump_to_wall(dest_wall_id, from3, local_jump_dest)) {
-			u64 jump_distance = (local_jump_dest - from3).length_squared();
+			u64 jump_distance = (local_jump_dest.xz() - from3.xz()).length_squared();
 
 			if (jump_distance < best_jump_distance) {
 				best_jump_distance = jump_distance;
