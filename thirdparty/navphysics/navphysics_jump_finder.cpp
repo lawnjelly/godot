@@ -159,8 +159,9 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	// call this same routine.
 	bool is_internal = r_mesh.is_link_internal_up_or_down(p_wall_id);
 
-	u32 max_drop = r_mesh.extension_data.agent_max_drop;
-	u32 max_jump = r_mesh.extension_data.agent_max_jump;
+	// N.B. make sure these are signed for signed comparisons below, to prevent overflow.
+	i32 max_drop = r_mesh.extension_data.agent_max_drop;
+	i32 max_jump = r_mesh.extension_data.agent_max_jump;
 
 	i32 from_highest = MAX(a3.y, b3.y);
 	i32 from_lowest = MIN(a3.y, b3.y);
