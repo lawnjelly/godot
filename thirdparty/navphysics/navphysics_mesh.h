@@ -81,14 +81,13 @@ class Mesh {
 	};
 
 	struct Data {
-		
 		struct ConnectionGroup {
-			Vector<u32> wall_ids;           // Prior to extending
-			Vector<WallPair> wall_pairs;    // For re-finding after extending
+			Vector<u32> wall_ids; // Prior to extending
+			Vector<WallPair> wall_pairs; // For re-finding after extending
 		};
-		
-		ConnectionGroup connections[(u32) WallConnectionType::WALL_CONN_MAX];		
-		
+
+		ConnectionGroup connections[(u32)WallConnectionType::WALL_CONN_MAX];
+
 		// These are used at runtime to detect possible jumps
 		// between meshes.
 		TVector<u32> external_wall_ids_final;
@@ -98,11 +97,9 @@ class Mesh {
 		// We can't do anything with a mesh that hasn't been loaded
 		// correctly and has no polys.
 		bool is_valid = false;
-		
-		void clear_connection_wall_pairs()
-		{
-			for (u32 n=0; n<(u32) WallConnectionType::WALL_CONN_MAX; n++)
-			{
+
+		void clear_connection_wall_pairs() {
+			for (u32 n = 0; n < (u32)WallConnectionType::WALL_CONN_MAX; n++) {
 				connections[n].wall_pairs.clear();
 			}
 		}
@@ -183,8 +180,8 @@ public:
 			ceiling.clear();
 
 			_polys_extra.clear();
-			
-			for (u32 i = 0; i < (u32) WallConnectionType::WALL_CONN_MAX; i++) {
+
+			for (u32 i = 0; i < (u32)WallConnectionType::WALL_CONN_MAX; i++) {
 				data.connections[i].wall_ids.clear();
 				data.connections[i].wall_pairs.clear();
 			}
@@ -244,15 +241,20 @@ protected:
 	// Links.
 	u32 get_link(u32 p_idx) const { return _links[p_idx]; }
 	u32 get_num_links() const { return _links.size(); }
-	const u32 * get_links_ptr() const {return _links.ptr();}
-	
-	bool is_link_hard(u32 p_idx) const { return get_link(p_idx) & (u32) LinkFlags::LINK_FLAG_HARD; }
-	bool is_link_external(u32 p_idx) const { return get_link(p_idx) & (u32) LinkFlags::LINK_FLAG_EXTERNAL; }
-	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & ((u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
-	bool is_link_internal_jump_up(u32 p_idx) const { return get_link(p_idx) & ((u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP); }
-	bool is_link_internal_jump_down(u32 p_idx) const { return get_link(p_idx) & ((u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
+	const u32 *get_links_ptr() const { return _links.ptr(); }
 
-	bool is_link_regular(u32 p_idx) const { return (get_link(p_idx) & ((u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN | (u32) LinkFlags::LINK_FLAG_EXTERNAL | (u32) LinkFlags::LINK_FLAG_HARD)) == 0; }
+	bool is_link_hard(u32 p_idx) const { return get_link(p_idx) & (u32)LinkFlags::LINK_FLAG_HARD; }
+	bool is_link_external(u32 p_idx) const { return get_link(p_idx) & (u32)LinkFlags::LINK_FLAG_EXTERNAL; }
+	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
+	bool is_link_internal_jump_up(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP); }
+	bool is_link_internal_jump_down(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
+
+	bool is_link_regular(u32 p_idx) const { return (get_link(p_idx) &
+														   ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP |
+																   (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN |
+																   (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_ACCEPTOR |
+																   (u32)LinkFlags::LINK_FLAG_EXTERNAL |
+																   (u32)LinkFlags::LINK_FLAG_HARD)) == 0; }
 
 	// Walls.
 	const Wall &get_wall(u32 p_idx) const { return _walls[p_idx]; }

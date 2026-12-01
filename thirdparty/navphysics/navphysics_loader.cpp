@@ -12,7 +12,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 109
+#define NAVPHYSICS_FILE_VERSION 110
 
 namespace NavPhysics {
 
@@ -26,6 +26,7 @@ static const WallConnDesc g_wall_conn_descs[(u32)WallConnectionType::WALL_CONN_M
 	{ "external", (u32)LinkFlags::LINK_FLAG_EXTERNAL },
 	{ "internal jump up", (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP },
 	{ "internal jump down", (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN },
+	{ "internal jump acceptor", (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_ACCEPTOR },
 };
 } // namespace
 
@@ -501,6 +502,9 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 				}
 				if (edge_flags & (u32)NavPhysics::EdgeFlags::EDGE_JUMP_DOWN) {
 					r_dest.data.connections[(u32)WallConnectionType::WALL_CONN_JUMP_DOWN].wall_ids.push_back(wall_id);
+				}
+				if (edge_flags & (u32)NavPhysics::EdgeFlags::EDGE_JUMP_ACCEPTOR) {
+					r_dest.data.connections[(u32)WallConnectionType::WALL_CONN_JUMP_ACCEPTOR].wall_ids.push_back(wall_id);
 				}
 			}
 

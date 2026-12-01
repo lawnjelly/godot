@@ -65,11 +65,18 @@ void NavPhysicsPointSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 ///////////////////////////////////
 
 NavPhysicsMeshSpatialGizmoPlugin::NavPhysicsMeshSpatialGizmoPlugin() {
-	create_material("nav_physics_edge_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_edge", Color(0.5, 1, 0)));
-	create_material("nav_physics_external_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_external_connection", Color(1, 0, 0)));
-	create_material("nav_physics_internal_jump_up_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(1, 0, 1)));
-	create_material("nav_physics_internal_jump_down_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(0, 0, 1)));
-	create_material("nav_physics_internal_jump_all_connection_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_connection", Color(0, 1, 1)));
+	create_material("nav_physics_edge_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_edge", Color(0.5, 1, 0)));
+	create_material("nav_physics_external_connection_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_external_connection", Color(1, 0.7, 0.7)));
+	create_material("nav_physics_internal_jump_up_connection_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_jump_up_connection", Color(1, 0, 1)));
+	create_material("nav_physics_internal_jump_down_connection_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_jump_down_connection", Color(0, 1, 0)));
+	create_material("nav_physics_internal_jump_acceptor_connection_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_jump_acceptor_connection", Color(1.0, 0.2, 0.2)));
+	create_material("nav_physics_internal_jump_all_connection_material",
+			EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_internal_jump_all_connection", Color(0, 0, 1)));
 
 	//create_material("navigation_edge_material_disabled", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/navigation_edge_disabled", Color(0.7, 0.7, 0.7)));
 	create_material("nav_physics_solid_material", EDITOR_DEF("editors/3d_gizmos/gizmo_colors/nav_physics_solid", Color(0.5, 1, 1, 0.4)));
@@ -211,6 +218,7 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	Vector<Vector3> external_wall_connection_lines;
 	Vector<Vector3> jump_up_lines;
 	Vector<Vector3> jump_down_lines;
+	Vector<Vector3> jump_acceptor_lines;
 	Vector<Vector3> jump_all_lines;
 
 	for (int n = 0; n < polys.size(); n++) {
@@ -248,6 +256,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 				} else if (link & (u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN) {
 					jump_down_lines.push_back(verts[ind0] + off);
 					jump_down_lines.push_back(verts[ind1] + off);
+				} else if (link & (u32)NavPhysics::LinkFlags::LINK_FLAG_INTERNAL_JUMP_ACCEPTOR) {
+					jump_acceptor_lines.push_back(verts[ind0] + off);
+					jump_acceptor_lines.push_back(verts[ind1] + off);
 				} else {
 					lines.push_back(verts[ind0] + off);
 					lines.push_back(verts[ind1] + off);
@@ -264,6 +275,7 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	Ref<Material> external_connection_material = get_material("nav_physics_external_connection_material", p_gizmo);
 	Ref<Material> jump_up_connection_material = get_material("nav_physics_internal_jump_up_connection_material", p_gizmo);
 	Ref<Material> jump_down_connection_material = get_material("nav_physics_internal_jump_down_connection_material", p_gizmo);
+	Ref<Material> jump_acceptor_connection_material = get_material("nav_physics_internal_jump_acceptor_connection_material", p_gizmo);
 	Ref<Material> jump_all_connection_material = get_material("nav_physics_internal_jump_all_connection_material", p_gizmo);
 #if 1
 	Ref<TriangleMesh> tmesh = memnew(TriangleMesh);
@@ -311,6 +323,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	}
 	if (jump_down_lines.size()) {
 		p_gizmo->add_lines(jump_down_lines, jump_down_connection_material);
+	}
+	if (jump_acceptor_lines.size()) {
+		p_gizmo->add_lines(jump_acceptor_lines, jump_acceptor_connection_material);
 	}
 	if (jump_all_lines.size()) {
 		p_gizmo->add_lines(jump_all_lines, jump_all_connection_material);

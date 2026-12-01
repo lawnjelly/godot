@@ -55,6 +55,7 @@ enum class WallConnectionType : u8 {
 	WALL_CONN_EXTERNAL,
 	WALL_CONN_JUMP_UP,
 	WALL_CONN_JUMP_DOWN,
+	WALL_CONN_JUMP_ACCEPTOR,
 	WALL_CONN_MAX
 };
 
@@ -62,6 +63,7 @@ enum class EdgeFlags : u8 {
 	EDGE_NONE = 0,
 	EDGE_JUMP_DOWN = 1 << 0,
 	EDGE_JUMP_UP = 1 << 1,
+	EDGE_JUMP_ACCEPTOR = 1 << 2,
 };
 
 enum class LinkFlags : u32 {
@@ -69,6 +71,7 @@ enum class LinkFlags : u32 {
 	LINK_FLAG_EXTERNAL = 1 << 30, // External link (to other meshes)
 	LINK_FLAG_INTERNAL_JUMP_UP = 1 << 29, // Jump links within the mesh.
 	LINK_FLAG_INTERNAL_JUMP_DOWN = 1 << 28,
+	LINK_FLAG_INTERNAL_JUMP_ACCEPTOR = 1 << 27,	
 };
 
 enum AgentState : u32 {
