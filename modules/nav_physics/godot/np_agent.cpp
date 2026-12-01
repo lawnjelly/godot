@@ -109,6 +109,8 @@ void NPAgent::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_current_path", "level"), &NPAgent::get_current_path);
 
+	ClassDB::bind_method(D_METHOD("get_debug_info"), &NPAgent::get_debug_info);
+
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "NPC"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_IS_NPC);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "radius", PROPERTY_HINT_RANGE, "0,100"), "set_param", "get_param", NPAgent::PARAM_RADIUS);
@@ -369,6 +371,24 @@ void NPAgent::_notification(int p_what) {
 			nav_teleport(get_global_transform().origin);
 		} break;
 	}
+}
+
+Dictionary NPAgent::get_debug_info() const {
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return Dictionary();
+	}
+#endif
+	u32 agent_id;
+	NavPhysics::Agent *agent = NPWORLD.safe_get_body(data.h_agent, &agent_id);
+	ERR_FAIL_NULL_V(agent, Dictionary());
+
+	Dictionary ret;
+	ret.set("poly_id", agent->get_poly_id());
+	ret.set("floor_height", agent->floor_height);
+	ret.set("jump_link", agent->is_in_jump_link());
+
+	return ret;
 }
 
 Vector3 NPAgent::get_debug_pos(int p_which) const {

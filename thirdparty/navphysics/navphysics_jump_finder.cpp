@@ -117,9 +117,13 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 
 	const freal range = r_mesh.extension_data.agent_radius * 4;
 
+	IPoint3 a3, b3;
+	a3 = r_mesh.get_vert(source_wall.get_swapped_vert_a());
+	b3 = r_mesh.get_vert(source_wall.get_swapped_vert_b());
+
 	IPoint2 a, b;
-	a = r_mesh.get_vert2(source_wall.get_swapped_vert_a());
-	b = r_mesh.get_vert2(source_wall.get_swapped_vert_b());
+	a = a3.xz();
+	b = b3.xz();
 
 	IPoint2 wall_vec = b - a;
 
@@ -155,6 +159,12 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	// call this same routine.
 	bool is_internal = r_mesh.is_link_internal_up_or_down(p_wall_id);
 
+	u32 max_drop = r_mesh.extension_data.agent_max_drop;
+	u32 max_jump = r_mesh.extension_data.agent_max_jump;
+
+	i32 from_highest = MAX(a3.y, b3.y);
+	i32 from_lowest = MIN(a3.y, b3.y);
+
 	// Find all polys within range of the wall,
 	// and all walls within range facing the source wall.
 	for (u32 r = 0; r < results.size(); r++) {
@@ -186,8 +196,27 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 					// Normals?
 					float dot = source_wall.normal.dot_normalized(wall.normal);
 					if (dot < 0) {
+						IPoint3 j3, k3;
+						r_mesh.get_wall_verts3(wid, j3, k3);
+
+						i32 to_lowest = MIN(j3.y, k3.y);
+						i32 to_highest = MAX(j3.y, k3.y);
+
+						// Don't want to register jumps up here.
+						if (to_lowest > from_highest) {
+							continue;
+						}
+
+						i32 drop = from_lowest - to_highest;
+						if (max_drop) {
+							if (drop > max_drop) {
+								continue;
+							}
+						}
+
 						IPoint2 j, k;
-						r_mesh.get_wall_verts(wid, j, k);
+						j = j3.xz();
+						k = k3.xz();
 
 						// Both points must be ahead of the source wall.
 						i64 cross = wall_vec.cross(j - a);
@@ -200,19 +229,21 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 						if (cross > 0) {
 							continue;
 						}
-						
+
 						// HEIGHT CHECKS!
 						// NYI. This will make runtime more efficient,
 						// especially in levels with multiple floors.
-						
+
 						if (jump_wall_within_range(a, b, j, k, range)) {
 							// Add the jump wall (to both).
 							// log(String("\t") + p_wall_id + " adding jump wall " + j + " -> " + k);
 							add_wall_jump(r_mesh, p_wall_id, wid);
-							
+
 							// We are marking from the edges DOWN.
 							// Only add the reciprocal IF it is within the max jump height (i.e. that we can jump the other way).
-							add_wall_jump(r_mesh, wid, p_wall_id);
+							if (drop <= max_jump) {
+								add_wall_jump(r_mesh, wid, p_wall_id);
+							}
 						}
 					}
 				} // for w

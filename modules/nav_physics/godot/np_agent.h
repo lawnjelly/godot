@@ -245,6 +245,7 @@ public:
 	UpAlign get_up_align() const { return data.up_align; }
 
 	Vector3 get_debug_pos(int p_which) const;
+	Dictionary get_debug_info() const;
 
 	const Transform &get_mesh_instance_transform() const;
 	bool move_to_agent(Node *p_agent);
