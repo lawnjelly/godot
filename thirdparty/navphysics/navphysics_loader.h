@@ -33,14 +33,12 @@ class Loader {
 	TVector<uint8_t> _save_data;
 
 	struct Data {
-		TVector<u32> external_connecting_wall_indices;
-		TVector<u32> external_connecting_wall_ids;
-
-		TVector<u32> internal_jump_up_connecting_wall_indices;
-		TVector<u32> internal_jump_up_connecting_wall_ids;
-
-		TVector<u32> internal_jump_down_connecting_wall_indices;
-		TVector<u32> internal_jump_down_connecting_wall_ids;
+		struct StorageGroup {
+			TVector<u32> wall_indices;
+			TVector<u32> wall_ids;
+		};
+		
+		StorageGroup connections[(u32) WallConnectionType::WALL_CONN_MAX];		
 
 		TVector<u32> poly_num_indices;
 		TVector<u32> ceil_poly_num_indices;
@@ -86,18 +84,13 @@ public:
 		SubMesh ceiling;
 
 		// Num indices will be twice the number of connecting walls.
-		const u32 *external_connecting_wall_ids = nullptr;
-		const u32 *external_connecting_wall_indices = nullptr;
-
-		const u32 *internal_jump_up_connecting_wall_ids = nullptr;
-		const u32 *internal_jump_up_connecting_wall_indices = nullptr;
-
-		const u32 *internal_jump_down_connecting_wall_ids = nullptr;
-		const u32 *internal_jump_down_connecting_wall_indices = nullptr;
-
-		u32 num_internal_jump_up_connecting_walls = 0;
-		u32 num_internal_jump_down_connecting_walls = 0;
-		u32 num_external_connecting_walls = 0;
+		struct ConnectionList {
+			const u32 *wall_ids = nullptr;
+			const u32 *wall_indices = nullptr; // 2 indices per wall (vert_a, vert_b)
+			u32 count = 0;
+		};
+		
+		ConnectionList connections[(u32) WallConnectionType::WALL_CONN_MAX];
 
 		freal float_to_fixed_point_scale;
 		FPoint3 float_to_fixed_point_offset;
@@ -150,7 +143,7 @@ private:
 	void find_extended_aabb(Mesh &r_mesh);
 	void find_floor_ceiling_links(Mesh &r_mesh);
 	void sort_floor_ceiling_links(Mesh &r_mesh, u32 p_floor_poly_id);
-	void _finalize_wall_pairs(Mesh &r_mesh, const TVector<Mesh::WallPair> &p_wall_pairs, u32 p_wall_flags);
+	void _finalize_wall_pairs(Mesh &r_mesh, const Vector<Mesh::WallPair> &p_wall_pairs, u32 p_wall_flags);
 	bool does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, u32 p_floor_poly_id, u32 p_ceiling_poly_id) const;
 	void _get_poly_points(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling, Vector<IPoint3> &r_pts, Vector<FPoint3> &r_pts3) const;
 

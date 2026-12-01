@@ -5,9 +5,102 @@
 
 namespace NavPhysics {
 
+
+void MeshExtender::calculate_poly_bound(Mesh::SubMesh &r_submesh, u32 p_poly_id) {
+	const Poly &p = r_submesh.polys[p_poly_id];
+	
+	NP_DEV_ASSERT(p.num_inds);
+	
+	IRect3 &bound = r_submesh.poly_bounds[p_poly_id];
+	bound.zero();
+	
+	u32 first_ind = r_submesh.inds[p.first_ind];
+	bound.position = r_submesh.verts[first_ind];
+	
+	for (u32 i = 1; i < p.num_inds; i++) {
+		u32 ind = r_submesh.inds[p.first_ind + i];
+		bound.expand_to_fast(r_submesh.verts[ind]);
+	}
+	bound.increment_size();
+	
+	NP_DEV_ASSERT(!bound.is_empty_or_negative());
+}
+
+bool MeshExtender::fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh, Poly &r_poly) {
+	r_poly.center3.zero();
+	
+	for (u32 n = 0; n < r_poly.num_inds; n++) {
+		u32 ind = p_submesh.inds[r_poly.first_ind + n];
+		NP_DEV_ASSERT(ind < p_submesh.fverts3.size());
+		const FPoint3 &pt = p_submesh.fverts3[ind];
+		r_poly.center3 += pt;
+	}
+	
+	if (r_poly.num_inds) {
+		r_poly.center3 /= (float)r_poly.num_inds;
+		r_poly.center = p_mesh.float_to_fixed_point(r_poly.center3);
+	}
+	
+		   // Clockwise flag not yet dealt with...
+	return plane_from_poly_newell(p_submesh.fverts3, p_submesh.inds, r_poly);
+}
+
+bool MeshExtender::plane_from_poly_newell(const TVector<FPoint3> &p_verts, const TVector<u32> &p_inds, Poly &r_poly) {
+	int num_points = r_poly.num_inds;
+	
+	if (num_points < 3) {
+		NP_WARN_PRINT_ONCE("MeshExtender::plane_from_poly_newell poly has less than 3 points.");
+		r_poly.plane.zero();
+		return false;
+	}
+	
+	FPoint3 normal;
+	FPoint3 center;
+	
+	for (int i = 0; i < num_points; i++) {
+		int j = (i + 1) % num_points;
+		
+		u32 ind_i = p_inds[r_poly.first_ind + i];
+		u32 ind_j = p_inds[r_poly.first_ind + j];
+		
+		const FPoint3 &pi = p_verts[ind_i];
+		const FPoint3 &pj = p_verts[ind_j];
+		
+		center += pi;
+		
+		normal.x += (((pi.z) + (pj.z)) * ((pj.y) - (pi.y)));
+		normal.y += (((pi.x) + (pj.x)) * ((pj.z) - (pi.z)));
+		normal.z += (((pi.y) + (pj.y)) * ((pj.x) - (pi.x)));
+	}
+	
+	if ((normal.length_squared() == 0) || !normal.isfinite()) {
+		log("MeshExtender::plane_from_poly_newell : poly with invalid normal detected.");
+		for (int i = 0; i < num_points; i++) {
+			u32 ind_i = p_inds[r_poly.first_ind + i];
+			const FPoint3 &pi = p_verts[ind_i];
+			log(String("\t") + i + " : " + pi);
+		}
+		NP_WARN_PRINT_ONCE("MeshExtender::plane_from_poly_newell : poly with invalid normal detected.");
+		r_poly.plane.zero();
+		return false;
+	}
+	
+	normal.normalize();
+	center /= num_points;
+	
+	NP_DEV_ASSERT(normal.isfinite());
+	
+		   // point and normal
+	r_poly.plane.set(center, normal);
+	return true;
+}
+
+
+#if 0
 void MeshExtender::llog(String p_sz) {
 	// log(p_sz);
 }
+
 
 void MeshExtender::push_explicit_internal_wall_pairs(Mesh &r_mesh) {
 	for (u32 n = 0; n < r_mesh.data.internal_jump_up_wall_ids.size(); n++) {
@@ -429,113 +522,6 @@ void MeshExtender::extend_edge(Mesh &r_mesh, u32 p_edge_id) {
 #endif
 }
 
-void MeshExtender::calculate_poly_bound(Mesh::SubMesh &r_submesh, u32 p_poly_id) {
-	const Poly &p = r_submesh.polys[p_poly_id];
-
-	NP_DEV_ASSERT(p.num_inds);
-
-	IRect3 &bound = r_submesh.poly_bounds[p_poly_id];
-	bound.zero();
-
-	u32 first_ind = r_submesh.inds[p.first_ind];
-	bound.position = r_submesh.verts[first_ind];
-
-	for (u32 i = 1; i < p.num_inds; i++) {
-		u32 ind = r_submesh.inds[p.first_ind + i];
-		bound.expand_to_fast(r_submesh.verts[ind]);
-	}
-	bound.increment_size();
-
-	NP_DEV_ASSERT(!bound.is_empty_or_negative());
-}
-
-bool MeshExtender::fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh, Poly &r_poly) {
-	r_poly.center3.zero();
-
-	for (u32 n = 0; n < r_poly.num_inds; n++) {
-		u32 ind = p_submesh.inds[r_poly.first_ind + n];
-		NP_DEV_ASSERT(ind < p_submesh.fverts3.size());
-		const FPoint3 &pt = p_submesh.fverts3[ind];
-		r_poly.center3 += pt;
-	}
-
-	if (r_poly.num_inds) {
-		r_poly.center3 /= (float)r_poly.num_inds;
-		r_poly.center = p_mesh.float_to_fixed_point(r_poly.center3);
-	}
-
-	// Clockwise flag not yet dealt with...
-	return plane_from_poly_newell(p_submesh.fverts3, p_submesh.inds, r_poly);
-}
-
-//void MeshExtender::fill_ceiling_poly(Mesh &r_mesh, Poly &r_poly) {
-//	r_poly.center3.zero();
-
-//	for (u32 n = 0; n < r_poly.num_inds; n++) {
-//		u32 ind = r_mesh.ceiling.inds[r_poly.first_ind + n];
-//		NP_DEV_ASSERT(ind < r_mesh.ceiling.fverts3.size());
-//		const FPoint3 &pt = r_mesh.ceiling.fverts3[ind];
-//		r_poly.center3 += pt;
-//	}
-
-//	if (r_poly.num_inds) {
-//		r_poly.center3 /= (float)r_poly.num_inds;
-//		r_poly.center = r_mesh.float_to_fixed_point_2(FPoint2::make(r_poly.center3.x, r_poly.center3.z));
-//	}
-
-//	// Clockwise flag not yet dealt with...
-//	plane_from_poly_newell(r_mesh.ceiling.fverts3, r_mesh.ceiling.inds, r_poly);
-//}
-
-bool MeshExtender::plane_from_poly_newell(const TVector<FPoint3> &p_verts, const TVector<u32> &p_inds, Poly &r_poly) {
-	int num_points = r_poly.num_inds;
-
-	if (num_points < 3) {
-		NP_WARN_PRINT_ONCE("MeshExtender::plane_from_poly_newell poly has less than 3 points.");
-		r_poly.plane.zero();
-		return false;
-	}
-
-	FPoint3 normal;
-	FPoint3 center;
-
-	for (int i = 0; i < num_points; i++) {
-		int j = (i + 1) % num_points;
-
-		u32 ind_i = p_inds[r_poly.first_ind + i];
-		u32 ind_j = p_inds[r_poly.first_ind + j];
-
-		const FPoint3 &pi = p_verts[ind_i];
-		const FPoint3 &pj = p_verts[ind_j];
-
-		center += pi;
-
-		normal.x += (((pi.z) + (pj.z)) * ((pj.y) - (pi.y)));
-		normal.y += (((pi.x) + (pj.x)) * ((pj.z) - (pi.z)));
-		normal.z += (((pi.y) + (pj.y)) * ((pj.x) - (pi.x)));
-	}
-
-	if ((normal.length_squared() == 0) || !normal.isfinite()) {
-		log("MeshExtender::plane_from_poly_newell : poly with invalid normal detected.");
-		for (int i = 0; i < num_points; i++) {
-			u32 ind_i = p_inds[r_poly.first_ind + i];
-			const FPoint3 &pi = p_verts[ind_i];
-			log(String("\t") + i + " : " + pi);
-		}
-		NP_WARN_PRINT_ONCE("MeshExtender::plane_from_poly_newell : poly with invalid normal detected.");
-		r_poly.plane.zero();
-		return false;
-	}
-
-	normal.normalize();
-	center /= num_points;
-
-	NP_DEV_ASSERT(normal.isfinite());
-
-	// point and normal
-	r_poly.plane.set(center, normal);
-	return true;
-}
 
 bool MeshExtender::extend_mesh(Mesh &r_mesh) {
 	// First save original stats.
@@ -727,5 +713,5 @@ void MeshExtender::add_cwall_to_edges(u32 p_cwall_id, const Mesh &p_mesh) {
 	Edge &new_edge = _edges.request();
 	new_edge.walls.push_back(ew);
 }
-
+#endif
 } //namespace NavPhysics

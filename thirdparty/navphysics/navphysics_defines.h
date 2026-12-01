@@ -51,6 +51,13 @@ namespace NavPhysics {
 // Was 7 until adding t-junctions in new baker.
 #define NAV_PHYSICS_POLY_MAX_VERTS 8
 
+enum class WallConnectionType : u8 {
+	WALL_CONN_EXTERNAL,
+	WALL_CONN_JUMP_UP,
+	WALL_CONN_JUMP_DOWN,
+	WALL_CONN_MAX
+};
+
 enum class EdgeFlags : u8 {
 	EDGE_NONE = 0,
 	EDGE_JUMP_DOWN = 1 << 0,

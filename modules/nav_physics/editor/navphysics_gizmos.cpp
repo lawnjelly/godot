@@ -117,9 +117,6 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	LocalVector<int> ceil_inds = mesh->get_indices(true);
 	LocalVector<NPMesh::Poly> ceil_polys = mesh->get_polys(true);
 
-	LocalVector<int> external_wall_connection_inds = mesh->get_external_wall_connection_indices();
-	LocalVector<int> internal_wall_connection_inds = mesh->get_internal_wall_connection_indices();
-
 	Span<u32> wall_links = mesh->_get_wall_links();
 
 	PoolVector<Vector3> tmeshfaces;

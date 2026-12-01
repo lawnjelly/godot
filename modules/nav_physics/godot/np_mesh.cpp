@@ -1,5 +1,6 @@
 #include "np_mesh.h"
 #include "thirdparty/navphysics/navphysics_baker.h"
+#include "thirdparty/navphysics/navphysics_defines.h"
 #include "thirdparty/navphysics/navphysics_loader.h"
 #include "thirdparty/navphysics/navphysics_log.h"
 #include "thirdparty/navphysics/navphysics_map.h"
@@ -838,21 +839,6 @@ LocalVector<Vector3> NPMesh::get_vertices(bool p_ceiling) const {
 	return ret;
 }
 
-LocalVector<int32_t> NPMesh::get_external_wall_connection_indices() const {
-	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
-	NP_DEV_ASSERT(mesh);
-	NavPhysics::Loader::WorkingMeshData md;
-	loader.extract_working_data(md, *mesh);
-
-	LocalVector<int32_t> ret;
-	if (md.floor.num_indices) {
-		ret.resize(md.num_external_connecting_walls * 2);
-		memcpy(ret.ptr(), md.external_connecting_wall_indices, md.num_external_connecting_walls * 2 * sizeof(int32_t));
-	}
-	return ret;
-}
-
 Span<u32> NPMesh::_get_wall_links() const {
 	NavPhysics::Loader loader;
 	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
@@ -864,22 +850,6 @@ Span<u32> NPMesh::_get_wall_links() const {
 		return Span<u32>(md.floor.links, md.floor.num_indices);
 	}
 	return Span<u32>();
-}
-
-LocalVector<int32_t> NPMesh::get_internal_wall_connection_indices() const {
-	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
-	NP_DEV_ASSERT(mesh);
-	NavPhysics::Loader::WorkingMeshData md;
-	loader.extract_working_data(md, *mesh);
-
-	LocalVector<int32_t> ret;
-
-	if (md.floor.num_indices) {
-		ret.resize(md.num_internal_jump_up_connecting_walls * 2);
-		memcpy(ret.ptr(), md.internal_jump_up_connecting_wall_indices, md.num_internal_jump_up_connecting_walls * 2 * sizeof(int32_t));
-	}
-	return ret;
 }
 
 LocalVector<int32_t> NPMesh::get_indices(bool p_ceiling) const {

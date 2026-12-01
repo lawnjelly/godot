@@ -9,6 +9,7 @@
 namespace NavPhysics {
 
 class MeshExtender {
+#if 0
 	void extend_edge(Mesh &r_mesh, u32 p_edge_id);
 
 	struct EdgeWall {
@@ -82,7 +83,8 @@ class MeshExtender {
 public:
 	bool extend_mesh(Mesh &r_mesh);
 	bool unextend_mesh(Mesh &r_mesh);
-
+#endif
+public:
 	static bool fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh, Poly &r_poly);
 	static void calculate_poly_bound(Mesh::SubMesh &r_submesh, u32 p_poly_id);
 
@@ -90,3 +92,4 @@ public:
 };
 
 } //namespace NavPhysics
+

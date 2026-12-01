@@ -81,29 +81,31 @@ class Mesh {
 	};
 
 	struct Data {
-		// These are prior to extending.
-		TVector<u32> external_wall_ids;
-
-		// For finding external walls after extending.
-		TVector<WallPair> external_wall_pairs;
-
+		
+		struct ConnectionGroup {
+			Vector<u32> wall_ids;           // Prior to extending
+			Vector<WallPair> wall_pairs;    // For re-finding after extending
+		};
+		
+		ConnectionGroup connections[(u32) WallConnectionType::WALL_CONN_MAX];		
+		
 		// These are used at runtime to detect possible jumps
 		// between meshes.
 		TVector<u32> external_wall_ids_final;
-
-		// These are prior to extending.
-		TVector<u32> internal_jump_up_wall_ids;
-		TVector<u32> internal_jump_down_wall_ids;
-		
-		// For finding internal walls after extending.
-		TVector<WallPair> internal_jump_up_wall_pairs;
-		TVector<WallPair> internal_jump_down_wall_pairs;
 
 		TVector<u32> lipped_wall_ids;
 
 		// We can't do anything with a mesh that hasn't been loaded
 		// correctly and has no polys.
 		bool is_valid = false;
+		
+		void clear_connection_wall_pairs()
+		{
+			for (u32 n=0; n<(u32) WallConnectionType::WALL_CONN_MAX; n++)
+			{
+				connections[n].wall_pairs.clear();
+			}
+		}
 	} data;
 
 public:
@@ -111,11 +113,6 @@ public:
 		f32 agent_radius = 0.5;
 		f32 agent_height = 1.5;
 		f32 exit_lip = 0.1;
-		//f32 exit_max_step_up = 0.5;
-		//f32 exit_max_drop = 1;
-
-		// Fixed point coordinate space.
-		// i32 fp_exit_max_drop = INT32_MAX;
 	};
 
 	bool is_valid() const { return data.is_valid; }
@@ -186,15 +183,11 @@ public:
 			ceiling.clear();
 
 			_polys_extra.clear();
-
-			data.external_wall_ids.clear();
-			data.external_wall_pairs.clear();
-
-			data.internal_jump_up_wall_ids.clear();
-			data.internal_jump_up_wall_pairs.clear();
 			
-			data.internal_jump_down_wall_ids.clear();
-			data.internal_jump_down_wall_pairs.clear();
+			for (u32 i = 0; i < (u32) WallConnectionType::WALL_CONN_MAX; i++) {
+				data.connections[i].wall_ids.clear();
+				data.connections[i].wall_pairs.clear();
+			}
 
 			data.lipped_wall_ids.clear();
 		}

@@ -231,8 +231,6 @@ public:
 	LocalVector<Vector3> get_vertices(bool p_ceiling = false) const;
 	LocalVector<int32_t> get_indices(bool p_ceiling = false) const;
 	LocalVector<Poly> get_polys(bool p_ceiling = false) const;
-	LocalVector<int32_t> get_external_wall_connection_indices() const;
-	LocalVector<int32_t> get_internal_wall_connection_indices() const;
 
 	// Don't bind this, it's internal and the memory may be temporary.
 	Span<u32> _get_wall_links() const;

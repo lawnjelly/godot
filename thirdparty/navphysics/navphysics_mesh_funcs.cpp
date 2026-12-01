@@ -35,8 +35,8 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 		log(String("Not a side wall, link id ") + r_mesh.get_link(wall_id));
 		return;
 	}
-
-	TVector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.external_wall_ids : &r_mesh.data.internal_jump_up_wall_ids;
+	
+	Vector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_EXTERNAL].wall_ids : &r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_JUMP_UP].wall_ids;
 
 	i64 found = wall_ids->find(wall_id);
 
@@ -57,7 +57,7 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 	// If external and internal, lip.
 	// If internal only, don't lip.
 	// If not on either, don't lip.
-	bool on_external = r_mesh.data.external_wall_ids.contains(wall_id);
+	bool on_external = r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_EXTERNAL].wall_ids.contains(wall_id);
 	bool on_lipped = r_mesh.data.lipped_wall_ids.contains(wall_id);
 	bool should_lip = on_external;
 
