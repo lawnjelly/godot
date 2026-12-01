@@ -133,7 +133,7 @@ void Agent::apply_jump_world(FPoint3 p_jump) {
 void Agent::iterate_jump_before(const MeshInstance &p_mesh_instance) {
 	// Give a change to do jumps BEFORE the iteration.
 	// The floor height should be up to date from the end of the previous iteration.
-	if (AgentStatus::is_in_jump_link()) {
+	if (is_in_jump_link()) {
 		return;
 	}
 

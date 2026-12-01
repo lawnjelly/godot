@@ -1257,6 +1257,8 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		if (allow) {
 			AgentStatus::jump_target_wall_pos = best_local_jump_dest;
 			AgentStatus::jump_wall_id = best_jump_wall;
+
+			//log(String("crossing to jump wall ") + best_jump_wall + " on poly_id " + get_wall(best_jump_wall).poly_id);
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
 		}
 	}

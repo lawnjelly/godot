@@ -731,7 +731,7 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 	//log(String("iterate_agent_housekeeping on tick ") + Mesh::_tick);
 	const Mesh &mesh = get_mesh();
 
-	if (!AgentStatus::is_in_jump_link()) {
+	if (!r_agent.is_in_jump_link()) {
 		r_agent.apply_friction();
 
 		if (!r_agent.is_poly_id_null()) {
@@ -739,10 +739,11 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 		}
 	} else {
 		// Calculate the new floor height based on the jump poly destination.
-		const Wall &jump_wall = mesh.get_wall(AgentStatus::jump_wall_id);
+		const Wall &jump_wall = mesh.get_wall(r_agent.jump_link_wall_id);
 
 		NP_DEV_ASSERT(jump_wall.poly_id != UINT32_MAX);
 		r_agent.floor_height = mesh.find_height_on_poly_plane(jump_wall.poly_id, r_agent.get_pos().xz());
+		return;
 	}
 
 	// Keep the agent height updated if we are jumping.
