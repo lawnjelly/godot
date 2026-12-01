@@ -697,7 +697,7 @@ Mesh::CrossLinkResult Mesh::cross_internal_or_external_link(u32 p_wall_id, const
 		}
 	}
 
-	if (is_link_internal(p_wall_id)) {
+	if (is_link_internal_up_or_down(p_wall_id)) {
 		JumpWithinMeshResult res = jump_within_mesh(*r_info.agent, p_wall_id, p_from, p_vel, r_info);
 
 		switch (res) {

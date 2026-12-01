@@ -245,7 +245,8 @@ protected:
 
 	bool is_link_hard(u32 p_idx) const { return get_link(p_idx) & (u32)LinkFlags::LINK_FLAG_HARD; }
 	bool is_link_external(u32 p_idx) const { return get_link(p_idx) & (u32)LinkFlags::LINK_FLAG_EXTERNAL; }
-	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
+	bool is_link_internal(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN | (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_ACCEPTOR); }
+	bool is_link_internal_up_or_down(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP | (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
 	bool is_link_internal_jump_up(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP); }
 	bool is_link_internal_jump_down(u32 p_idx) const { return get_link(p_idx) & ((u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_DOWN); }
 

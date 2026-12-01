@@ -24,7 +24,7 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 	// Find all walls that are connecting walls.
 	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
 		//if (r_mesh.is_external_connecting_wall(n)) {
-		if (r_mesh.is_link_internal(n) || r_mesh.is_link_external(n)) {
+		if (r_mesh.is_link_internal_up_or_down(n) || r_mesh.is_link_external(n)) {
 			find_wall_jumps(r_mesh, n);
 		}
 	}
@@ -87,6 +87,7 @@ void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 
 void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_to) {
 	// First ensure that both polys are marked for internal connection.
+	// IS THIS NECESSARY?
 	if (r_mesh.is_link_hard(p_wall_id_from)) {
 		r_mesh._links[p_wall_id_from] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
@@ -94,12 +95,7 @@ void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_t
 	if (r_mesh.is_link_hard(p_wall_id_to)) {
 		r_mesh._links[p_wall_id_to] |= (u32) LinkFlags::LINK_FLAG_INTERNAL_JUMP_UP;
 	}
-
-	//	const Wall &wall_from = r_mesh.get_wall(p_wall_from);
-	//	const Wall &wall_to = r_mesh.get_wall(p_wall_to);
-
-	//	NP_DEV_ASSERT (wall_from.poly_id != UINT32_MAX);
-	//	NP_DEV_ASSERT (wall_to.poly_id != UINT32_MAX);
+	////////////////////////////
 
 	if (data.wall_jump_info[p_wall_id_from] == UINT32_MAX) {
 		data.wall_jump_info[p_wall_id_from] = data.jump_infos.size();
@@ -153,8 +149,8 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	Vector<u32> export_polys;
 #endif
 
-	bool is_internal = r_mesh.is_link_internal(p_wall_id);
-
+	bool is_internal = r_mesh.is_link_internal_up_or_down(p_wall_id);
+	
 	// Find all polys within range of the wall,
 	// and all walls within range facing the source wall.
 	for (u32 r = 0; r < results.size(); r++) {
@@ -268,7 +264,7 @@ void JumpFinder::find_jump_ups(Mesh &r_mesh) {
 	u32 boost = r_mesh.get_baked_agent_radius();
 
 	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
-		if (r_mesh.is_link_internal(n)) {
+		if (r_mesh.is_link_internal_up_or_down(n)) {
 			JumpWall jw;
 			jw.wall_id = n;
 
