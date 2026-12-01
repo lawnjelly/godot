@@ -23,7 +23,7 @@ class JumpFinder {
 		}
 	} data;
 
-	void find_poly_jumps(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id);
+	bool find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id);
 	void find_wall_jumps(Mesh &r_mesh, u32 p_wall_id);
 	bool jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, const IPoint2 &p_c, const IPoint2 &p_d, freal p_range) const;
 	void add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_to);

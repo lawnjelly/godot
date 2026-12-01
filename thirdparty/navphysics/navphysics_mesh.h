@@ -109,6 +109,8 @@ public:
 	struct MeshParams {
 		f32 agent_radius = 0.5;
 		f32 agent_height = 1.5;
+		f32 agent_max_jump = 0;
+		f32 agent_max_drop = 0;
 		f32 exit_lip = 0.1;
 	};
 
@@ -123,6 +125,9 @@ private:
 		u32 orig_num_polys = 0;
 
 		u32 agent_radius = 10000;
+		u32 agent_max_jump = 0;
+		u32 agent_max_drop = 0;
+		
 		u32 agent_lip = 1000;
 
 	} extension_data;

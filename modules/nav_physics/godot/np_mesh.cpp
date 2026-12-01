@@ -694,6 +694,8 @@ void NPMesh::set_data(const Vector<uint8_t> &p_data) {
 		if (bpa.is_valid()) {
 			params.agent_radius = bpa->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
 			params.agent_height = bpa->get_param(NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
+			params.agent_max_jump = bpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
+			params.agent_max_drop = bpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);
 		} else {
 			WARN_PRINT("NPMesh has no NPBakeParams_Agent set, using defaults.");
 		}

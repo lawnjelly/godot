@@ -796,6 +796,9 @@ void Loader::_calculate_extension_params(Mesh &r_mesh) {
 
 		float agent_lip = (r_mesh.mesh_params.exit_lip / aabb_max_size) * FPoint2::FP_RANGE;
 		r_mesh.extension_data.agent_lip = MAX(0, agent_lip);
+		
+		r_mesh.extension_data.agent_max_jump = r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_jump);
+		r_mesh.extension_data.agent_max_drop = r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_drop);
 	} else {
 		log("WARNING: NavMesh AABB dimension is zero, agent radius cannot be calculated.");
 	}
@@ -1718,10 +1721,10 @@ void Loader::set_is_editor(bool p_editor) {
 }
 
 void Loader::extend_mesh(Mesh &r_mesh) {
+	_calculate_extension_params(r_mesh);
 #if 0
 	r_mesh._check_for_duplicate_verts();
 
-	_calculate_extension_params(r_mesh);
 
 	MeshExtender ex;
 	ex.extend_mesh(r_mesh);

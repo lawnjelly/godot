@@ -19,7 +19,7 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 
 	// Find all walls that are connecting walls.
 	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
-		if (r_mesh.is_link_internal_up_or_down(n) || r_mesh.is_link_external(n)) {
+		if (r_mesh.is_link_internal_jump_down(n)) {
 			find_wall_jumps(r_mesh, n);
 		}
 	}
@@ -63,14 +63,17 @@ bool JumpFinder::jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, 
 }
 
 void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
+	// If the wall from doesn't yet have a jump_info, create one.
 	if (data.wall_jump_info[p_wall_id_from] == UINT32_MAX) {
 		data.wall_jump_info[p_wall_id_from] = data.jump_infos.size();
 		data.jump_infos.resize(data.jump_infos.size() + 1);
 	}
 
+	// Get the relevant jump info.
 	u32 jump_info_id = data.wall_jump_info[p_wall_id_from];
 	JumpInfo &jump_info = data.jump_infos[jump_info_id];
 
+	// Add the poly we can jump down to.
 	if (jump_info.to_poly_id.find(p_poly_id_to) == -1) {
 		jump_info.to_poly_id.push_back(p_poly_id_to);
 		log(String("Adding jump poly from wall ") + p_wall_id_from + " to poly " + p_poly_id_to);
@@ -90,17 +93,17 @@ void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_t
 	}
 	*/
 	////////////////////////////
-	
+
 	// If there is no jump info for this wall, create one.
 	if (data.wall_jump_info[p_wall_id_from] == UINT32_MAX) {
 		data.wall_jump_info[p_wall_id_from] = data.jump_infos.size();
 		data.jump_infos.resize(data.jump_infos.size() + 1);
 	}
-	
+
 	// Get the relevant jump info for this wall.
 	u32 jump_info_id = data.wall_jump_info[p_wall_id_from];
 	JumpInfo &jump_info = data.jump_infos[jump_info_id];
-	
+
 	// Add the jump TO if it isn't already present.
 	if (jump_info.to_wall_id.find(p_wall_id_to) == -1) {
 		jump_info.to_wall_id.push_back(p_wall_id_to);
@@ -129,6 +132,7 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	c += vec;
 	d += vec;
 
+	// Bounding box that is around the wall, extending in the direction of the normal by "range".
 	IRect2 rect;
 	rect.position = a;
 	rect.expand_to_fast(b);
@@ -136,6 +140,7 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	rect.expand_to_fast(d);
 	rect.increment_size();
 
+	// Very rough, will overestimate the polys within range.
 	Vector<PolyFinder::CellResult> results;
 	r_mesh.floor.poly_finder.find_cells(rect, results);
 
@@ -146,8 +151,10 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	Vector<u32> export_polys;
 #endif
 
+	// This is just to differentiate between internal and external, both of which
+	// call this same routine.
 	bool is_internal = r_mesh.is_link_internal_up_or_down(p_wall_id);
-	
+
 	// Find all polys within range of the wall,
 	// and all walls within range facing the source wall.
 	for (u32 r = 0; r < results.size(); r++) {
@@ -156,48 +163,60 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 		for (u32 p = 0; p < cr.num_polys; p++) {
 			u32 poly_id = cr.poly_ids[p];
 
-			if (is_internal) {
-				find_poly_jumps(r_mesh, p_wall_id, poly_id);
-			}
+			// We can jump internally via two methods:
+			// * down directly inside a poly
+			// * across a gap to an edge
 
-			const Poly &poly = r_mesh.get_poly(poly_id);
+			// Look for polys we can jump DOWN to.
+			if (is_internal && find_polys_to_jump_down_to(r_mesh, p_wall_id, poly_id)) {
+				// Done, we can jump down directly to the poly, no need to check walls individually.
+			} else {
+				const Poly &poly = r_mesh.get_poly(poly_id);
 
-			for (u32 w = 0; w < poly.num_inds; w++) {
-				u32 wid = poly.first_ind + w;
+				for (u32 w = 0; w < poly.num_inds; w++) {
+					u32 wid = poly.first_ind + w;
 
-				// Is the wall marked as internal?
-				if (!r_mesh.is_link_internal(wid)) {
-					continue;
-				}
-
-				const Wall &wall = r_mesh.get_wall(wid);
-
-				// Normals?
-				float dot = source_wall.normal.dot_normalized(wall.normal);
-				if (dot < 0) {
-					IPoint2 j, k;
-					r_mesh.get_wall_verts(wid, j, k);
-
-					// Both points must be ahead of the source wall.
-					i64 cross = wall_vec.cross(j - a);
-
-					if (cross > 0) {
+					// Is the wall marked as internal?
+					if (!r_mesh.is_link_internal(wid)) {
 						continue;
 					}
 
-					cross = wall_vec.cross(k - a);
-					if (cross > 0) {
-						continue;
-					}
+					const Wall &wall = r_mesh.get_wall(wid);
 
-					if (jump_wall_within_range(a, b, j, k, range)) {
-						// Add the jump wall (to both).
-						// log(String("\t") + p_wall_id + " adding jump wall " + j + " -> " + k);
-						add_wall_jump(r_mesh, p_wall_id, wid);
-						add_wall_jump(r_mesh, wid, p_wall_id);
+					// Normals?
+					float dot = source_wall.normal.dot_normalized(wall.normal);
+					if (dot < 0) {
+						IPoint2 j, k;
+						r_mesh.get_wall_verts(wid, j, k);
+
+						// Both points must be ahead of the source wall.
+						i64 cross = wall_vec.cross(j - a);
+
+						if (cross > 0) {
+							continue;
+						}
+
+						cross = wall_vec.cross(k - a);
+						if (cross > 0) {
+							continue;
+						}
+						
+						// HEIGHT CHECKS!
+						// NYI. This will make runtime more efficient,
+						// especially in levels with multiple floors.
+						
+						if (jump_wall_within_range(a, b, j, k, range)) {
+							// Add the jump wall (to both).
+							// log(String("\t") + p_wall_id + " adding jump wall " + j + " -> " + k);
+							add_wall_jump(r_mesh, p_wall_id, wid);
+							
+							// We are marking from the edges DOWN.
+							// Only add the reciprocal IF it is within the max jump height (i.e. that we can jump the other way).
+							add_wall_jump(r_mesh, wid, p_wall_id);
+						}
 					}
-				}
-			}
+				} // for w
+			} // If we couldn't jump down to poly directly.
 		} // for p
 	} // for r
 
@@ -309,12 +328,13 @@ void JumpFinder::find_jump_ups(Mesh &r_mesh) {
 	} // for n
 }
 
-void JumpFinder::find_poly_jumps(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
+// Returns true if we can jump directly down to this poly, and it was registered.
+bool JumpFinder::find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
 	const Wall &wall = r_mesh.get_wall(p_wall_id);
 
 	// Don't check a wall against the poly it is coming from.
 	if (wall.poly_id == p_poly_id) {
-		return;
+		return false;
 	}
 
 	// Basically we need a line segment poly test.
@@ -330,15 +350,15 @@ void JumpFinder::find_poly_jumps(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
 	const IRect3 &poly_bound = r_mesh.get_poly_bound(p_poly_id);
 	i32 poly_bound_top = poly_bound.position.y + poly_bound.size.y;
 	if (a.y <= poly_bound_top || b.y <= poly_bound_top) {
-		return;
+		return false;
 	}
 
 	// Don't consider any polys which are linked to the wall by one of the two wall verts.
 	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_a)) {
-		return;
+		return false;
 	}
 	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_b)) {
-		return;
+		return false;
 	}
 
 	bool within = false;
@@ -363,6 +383,8 @@ void JumpFinder::find_poly_jumps(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
 		r_mesh.debug_poly(p_poly_id);
 		add_poly_jump(p_wall_id, p_poly_id);
 	}
+
+	return within;
 }
 
 } //namespace NavPhysics
