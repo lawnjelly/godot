@@ -76,7 +76,9 @@ void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 	// Add the poly we can jump down to.
 	if (jump_info.to_poly_id.find(p_poly_id_to) == -1) {
 		jump_info.to_poly_id.push_back(p_poly_id_to);
+#ifdef NP_DEBUG_JUMPFINDER
 		log(String("Adding jump poly from wall ") + p_wall_id_from + " to poly " + p_poly_id_to);
+#endif
 	}
 }
 
@@ -411,8 +413,10 @@ bool JumpFinder::find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_p
 	}
 
 	if (within) {
-		log(String("Wall ") + a + " to " + b + " is within");
-		r_mesh.debug_poly(p_poly_id);
+#ifdef NP_DEBUG_JUMPFINDER
+		// log(String("Wall ") + a + " to " + b + " is within");
+		// r_mesh.debug_poly(p_poly_id);
+#endif
 		add_poly_jump(p_wall_id, p_poly_id);
 	}
 

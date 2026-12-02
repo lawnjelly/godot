@@ -3,6 +3,18 @@
 
 #pragma once
 
+#ifdef DEV_ENABLED
+#define NP_DEV_ENABLED
+
+// Optional extra logging.
+//#define NP_DEBUG_PATHFINDING
+//#define NP_DEBUG_JUMPFINDER
+
+// Excessive checks validate everything to check for bugs.
+// Expensive, don't use in normal builds.
+//#define NP_DEV_EXCESSIVE_CHECKS
+#endif
+
 #include <float.h>
 #include <stdint.h>
 

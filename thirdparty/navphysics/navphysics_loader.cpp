@@ -2221,7 +2221,9 @@ void Loader::find_bottlenecks(Mesh &r_dest) {
 			// debug
 			//zone.max_agents = 2;
 
+#ifdef NP_DEBUG_PATHFINDING
 			log(String("Zone ") + n + "\tmax_agents " + zone.max_agents);
+#endif
 		}
 
 		//		for (u32 n = 0; n < r_dest.get_num_areas(); n++) {
@@ -2446,7 +2448,9 @@ void Loader::find_zone_links(Mesh &r_dest) {
 
 				// If we got here without a match, we have a broken edge.
 				if (!match) {
+#ifdef NP_DEBUG_PATHFINDING					
 					log(String("Adding split link to zone ") + link->to_zone_id + " containing " + link->edges.size() + " edges.");
+#endif
 					ZLink &split_link = links.links.request();
 
 					// Important - as we have requested from links.links, we need to resync as the allocation may
@@ -2461,7 +2465,7 @@ void Loader::find_zone_links(Mesh &r_dest) {
 			link->edges = sorted_edges;
 
 			// Debug
-#if 1
+#ifdef NP_DEBUG_PATHFINDING
 			if (sorted_edges.size() > 1) {
 				String sz = String("Link ") + l + ",\t";
 				for (u32 n = 0; n < sorted_edges.size(); n++) {

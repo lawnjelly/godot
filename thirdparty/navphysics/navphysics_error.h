@@ -5,14 +5,6 @@
 
 #include "navphysics_typedefs.h"
 
-#ifdef DEV_ENABLED
-#define NP_DEV_ENABLED
-
-// Excessive checks validate everything to check for bugs.
-// Expensive, don't use in normal builds.
-//#define NP_DEV_EXCESSIVE_CHECKS
-#endif
-
 namespace NavPhysics {
 class String;
 
