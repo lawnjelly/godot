@@ -385,6 +385,7 @@ Dictionary NPAgent::get_debug_info() const {
 
 	Dictionary ret;
 	ret.set("poly_id", agent->get_poly_id());
+	ret.set("agent_pos", NPHelper::np_ipoint3_to_vector3(agent->get_pos()));
 	ret.set("floor_height", agent->floor_height);
 	ret.set("jump_link", agent->is_in_jump_link());
 

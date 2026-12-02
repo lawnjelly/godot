@@ -1197,15 +1197,17 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			}
 		}
 	}
-
+	
+	bool falling_blocked_by_wall_ahead = false;
+	
 	if (best_jump_wall != UINT32_MAX) {
 		// The agent must be higher than the jump link in order to be able to traverse.
-		i32 height_diff = agent_height - best_local_jump_dest.y;
-		bool allow = height_diff >= 0;
+		i32 height_to_platform = best_local_jump_dest.y - agent_height;
+		bool allow = height_to_platform <= 0;
 
 		// OR within step up distance, if on the ground.
 		if (!allow && r_agent.is_on_floor()) {
-			if (-height_diff <= r_agent.get_fp_max_step_up()) {
+			if (height_to_platform <= r_agent.get_fp_data().max_step_up) {
 				allow = true;
 			}
 		}
@@ -1224,11 +1226,13 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			//log(String("crossing to jump wall ") + best_jump_wall + " on poly_id " + get_wall(best_jump_wall).poly_id);
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
 		}
+		
+		falling_blocked_by_wall_ahead = height_to_platform <= r_agent.get_fp_data().collision_height;
 	}
 
 	// Have we landed directly on a jump poly?
 	// But ONLY if we are set to allow jump downs.
-	if (is_link_internal_jump_down(p_source_wall_id)) {
+	if (!falling_blocked_by_wall_ahead && is_link_internal_jump_down(p_source_wall_id)) {
 		i32 highest_poly_height = INT32_MIN;
 		u32 best_jump_poly = UINT32_MAX;
 
@@ -1316,7 +1320,7 @@ bool Mesh::_can_jump_to_wall(const Agent &p_agent, u32 p_dest_wall_id, const IPo
 			// Needs to be jumping unless it is a drop.
 			if (p_agent.is_on_floor()) {
 				// Allow step up.
-				if ((height_change - p_agent.get_fp_max_step_up()) > 0) {
+				if ((height_change - p_agent.get_fp_data().max_step_up) > 0) {
 					return false;
 				}
 

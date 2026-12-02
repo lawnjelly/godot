@@ -23,4 +23,9 @@ struct NPHelper {
 	static const Vector3 &np_fpoint3_to_vector3(const NavPhysics::FPoint3 &p_pt) {
 		return *(const Vector3 *)&p_pt;
 	}
+
+	static Vector3 np_ipoint3_to_vector3(const NavPhysics::IPoint3 &p_pt) {
+		NavPhysics::FPoint3 pt3 = p_pt.to_f32();
+		return *(const Vector3 *)&pt3;
+	}
 };

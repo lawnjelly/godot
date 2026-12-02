@@ -98,9 +98,14 @@ private:
 		freal max_step_up = 0.5;
 		freal max_drop_down = 1.0;
 		
-		i32 fp_max_step_up = 0;
 	} data;
-
+	
+	struct FPData
+	{
+		i32 max_step_up = 0;
+		i32 collision_height = 0;
+	} fp_data;
+	
 public:
 
 	struct CallbackData {
@@ -108,7 +113,10 @@ public:
 		// could be an ID or pointer or handle.
 		u64 user_data = 0;
 	} callback;
-
+	
+	const FPData &get_fp_data() const {return fp_data;}
+	FPData &get_fp_data() {return fp_data;}
+	
 	u32 get_mesh_instance_id() const { return mesh_instance_id; }
 	void set_mesh_instance_id(u32 p_mesh_id);
 
@@ -159,8 +167,9 @@ public:
 	
 	void set_max_step_up(freal p_value) {data.max_step_up = p_value;}
 	freal get_max_step_up() const {return data.max_step_up;}
-	void set_fp_max_step_up(i32 p_max) {data.fp_max_step_up = p_max;}
-	i32 get_fp_max_step_up() const {return data.fp_max_step_up;}
+	
+	//void set_fp_max_step_up(i32 p_max) {data.fp_max_step_up = p_max;}
+	//i32 get_fp_max_step_up() const {return data.fp_max_step_up;}
 	
 	void set_max_drop_down(freal p_value) {data.max_drop_down = p_value;}
 	freal get_max_drop_down() const {return data.max_drop_down;}
