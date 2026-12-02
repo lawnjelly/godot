@@ -31,7 +31,12 @@ public:
 		EDGE_JUMP_UP = 1 << 1,
 		EDGE_JUMP_ACCEPT = 1 << 2, // Landing edge for downward jumps.
 	};
-
+	
+	enum TriFlags : u8 {
+		TRI_NONE = 0,
+		TRI_DOUBLE_SIDED = 1 << 0,
+	};	
+	
 	struct NavPoly {
 		u32 first_index = 0;
 		u32 num_indices = 0;
@@ -253,11 +258,11 @@ private:
 		}
 	} data;
 
-	TriVoxelCache prepare_tri_cache(const IPoint3 p[3]) const;
+	TriVoxelCache prepare_tri_cache(const IPoint3 p[3], u8 p_tri_flags = TRI_NONE) const;
 	bool overlaps_voxel_fast(const TriVoxelCache &c, u32 vx, u32 vz) const;
 
-	void _bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts);
-	void _bake_tri(Tile &r_tile, const IPoint3 p_c[3]);
+	void _bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts, Span<u8> p_tri_flags);
+	void _bake_tri(Tile &r_tile, const IPoint3 p_c[3], u8 p_tri_flags);
 	void _bake_voxel(u32 x, u32 y, const TriVoxelCache &tri);
 	void _insert_span(u32 x, u32 y, i32 p_min_y, i32 p_max_y, bool p_walkable_top, bool p_walkable_bottom);
 
@@ -292,7 +297,7 @@ private:
 	void _merge_small_regions(u32 min_region_area);
 
 public:
-	void bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh);
+	void bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh, Span<u8> p_tri_flags = {});
 };
 
 } //namespace NavPhysics

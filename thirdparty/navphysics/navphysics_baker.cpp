@@ -1480,27 +1480,28 @@ void Baker::_build_open_spans(i32 agent_height_units, bool is_ceiling) {
 	}
 }
 
-void Baker::_bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts) {
+void Baker::_bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts, Span<u8> p_tri_flags) {
 	IPoint3 c[3];
-
+	
 	for (u32 n = 0; n < r_tile.tris.size(); n++) {
 		u32 tri_id = r_tile.tris[n];
 		const u32 *inds = p_indices.ptr() + (tri_id * 3);
-
+		
 		c[0] = p_qverts[*inds++];
 		c[1] = p_qverts[*inds++];
 		c[2] = p_qverts[*inds++];
-
-		_bake_tri(r_tile, c);
+		
+		const u8 tri_flags = (p_tri_flags.size() > 0) ? p_tri_flags[tri_id] : TRI_NONE;
+		_bake_tri(r_tile, c, tri_flags);
 	}
-
+	
 	const i32 merge_eps = int_params_floor.merge_eps_units;
 	for (u32 l = 0; l < NUM_VOXELS; l++) {
 		_consolidate_spans(l, merge_eps);
 	}
 }
 
-void Baker::_bake_tri(Tile &r_tile, const IPoint3 p_c[3]) {
+void Baker::_bake_tri(Tile &r_tile, const IPoint3 p_c[3], u8 p_tri_flags) {
 	const IPoint2 tri_min(
 			MIN(p_c[0].x, MIN(p_c[1].x, p_c[2].x)),
 			MIN(p_c[0].z, MIN(p_c[1].z, p_c[2].z)));
@@ -1535,7 +1536,7 @@ void Baker::_bake_tri(Tile &r_tile, const IPoint3 p_c[3]) {
 		return;
 	}
 
-	const TriVoxelCache tri = prepare_tri_cache(c);
+	const TriVoxelCache tri = prepare_tri_cache(c, p_tri_flags);
 
 	for (u32 z = static_cast<u32>(bz0); z < static_cast<u32>(bz1); z++) {
 		for (u32 x = static_cast<u32>(bx0); x < static_cast<u32>(bx1); x++) {
@@ -1722,7 +1723,7 @@ void Baker::_insert_span(u32 x, u32 y, i32 p_min_y, i32 p_max_y, bool p_walkable
 	voxels.get_line_at_pos(IPoint2(x, y)).spans.push_back(l);
 }
 
-Baker::TriVoxelCache Baker::prepare_tri_cache(const IPoint3 p[3]) const {
+Baker::TriVoxelCache Baker::prepare_tri_cache(const IPoint3 p[3], u8 p_tri_flags) const {
 	TriVoxelCache c;
 	c.p[0] = p[0];
 	c.p[1] = p[1];
@@ -1749,15 +1750,20 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const IPoint3 p[3]) const {
 			Math::U128::mul_u64(nx_abs, nx_abs) +
 			ny_sq +
 			Math::U128::mul_u64(nz_abs, nz_abs);
-
+	
+	
 	const i64 up_y = parameters.input_is_counter_clockwise ? norm_y : -norm_y;
 	if (!norm_sq.is_zero()) {
-		c.is_walkable_top = (up_y > 0) &&
-				(Math::mul_cmp_u128(ny_sq, Math::U128::from_u64(Math::NP_Q30_ONE),
-						 norm_sq, Math::U128::from_u64(int_params_floor.cos_max_slope_sq_q30)) >= 0);
-		c.is_walkable_bottom = (up_y < 0) &&
-				(Math::mul_cmp_u128(ny_sq, Math::U128::from_u64(Math::NP_Q30_ONE),
-						 norm_sq, Math::U128::from_u64(int_params_ceiling.cos_max_slope_sq_q30)) >= 0);
+		const bool double_sided = (p_tri_flags & TRI_DOUBLE_SIDED) != 0;
+		const bool pass_floor_slope =
+				Math::mul_cmp_u128(ny_sq, Math::U128::from_u64(Math::NP_Q30_ONE),
+						norm_sq, Math::U128::from_u64(int_params_floor.cos_max_slope_sq_q30)) >= 0;
+		const bool pass_ceiling_slope =
+				Math::mul_cmp_u128(ny_sq, Math::U128::from_u64(Math::NP_Q30_ONE),
+						norm_sq, Math::U128::from_u64(int_params_ceiling.cos_max_slope_sq_q30)) >= 0;
+		
+		c.is_walkable_top = (double_sided || up_y > 0) && pass_floor_slope;
+		c.is_walkable_bottom = (double_sided || up_y < 0) && pass_ceiling_slope;
 	}
 
 	const i64 V = int_params_floor.voxel_size_units;
@@ -1795,13 +1801,14 @@ bool Baker::overlaps_voxel_fast(const TriVoxelCache &c, u32 vx, u32 vz) const {
 	return true;
 }
 
-void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh) {
+void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoint3> p_verts, NavMeshData &r_out_floor_mesh, NavMeshData &r_out_ceiling_mesh, Span<u8> p_tri_flags) {
 	if (!p_verts.size() || !p_indices.size()) {
 		return;
 	}
 
 	NP_ERR_FAIL_COND((p_indices.size() % 3) != 0);
 	const u32 num_tris = p_indices.size() / 3;
+	NP_ERR_FAIL_COND(p_tri_flags.size() != 0 && p_tri_flags.size() != num_tris);
 
 	parameters = p_parameters;
 	parameters.quantize_bits = CLAMP(parameters.quantize_bits, 10u, 24u);
@@ -1972,7 +1979,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			Tile &tile = data.get_tile(IPoint2(x, y));
 
 			voxels.clear();
-			_bake_tile(tile, p_indices, q_verts);
+			_bake_tile(tile, p_indices, q_verts, p_tri_flags);
 
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				const bool is_ceiling = (ceiling_run != 0);
