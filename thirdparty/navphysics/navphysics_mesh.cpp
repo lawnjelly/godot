@@ -1174,42 +1174,6 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	// Hypothetical jump destination, to find crossing with the possible edges.
 	IPoint2 jump_dest = p_from + jump_vec;
 
-	// First try the easiest, have we landed directly on a jump poly?
-	// But ONLY if we are set to allow jump downs.
-	if (is_link_internal_jump_down(p_source_wall_id)) {
-		i32 highest_poly_height = INT32_MIN;
-		u32 best_jump_poly = UINT32_MAX;
-
-		for (u32 n = 0; n < info.num_jump_polys; n++) {
-			u32 poly_id = jump_data.jump_poly_ids[info.first_jump_poly + n];
-			if (poly_contains_point(poly_id, p_from)) {
-				i32 poly_height = find_height_on_poly_plane(poly_id, p_from);
-
-				if (poly_height > highest_poly_height) {
-					highest_poly_height = poly_height;
-					best_jump_poly = poly_id;
-				}
-			}
-		}
-
-		if (best_jump_poly != UINT32_MAX) {
-			// We can transfer directly to this poly below.
-			r_agent.set_poly_id(best_jump_poly);
-			r_agent.clear_wall_id();
-			r_agent.ceiling_poly_id = UINT32_MAX;
-
-			// Deal with a special case.
-			// Often at low speed, leaving a lip can leave us ON TOP of the ceiling of the lower floor poly.
-			// This can result in an awkward snap.
-			// I'm reusing the solution I used for external jumps here.
-			// I set a grounded flag to false, and only start checking for ceilings again once the agent has hit the floor.
-			// This should just about work for normal agents, but may not work for flying .. so this may need revisiting,
-			// or flying agents might need restricting to areas where they can't drop down from platforms.
-			r_agent.force_off_floor(false);
-			return JumpWithinMeshResult::CROSSED_TO_POLY;
-		}
-	}
-
 	// Go through each jump link and find the best (if there is one).
 	u32 best_jump_wall = UINT32_MAX;
 	IPoint3 best_local_jump_dest;
@@ -1259,6 +1223,42 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 			//log(String("crossing to jump wall ") + best_jump_wall + " on poly_id " + get_wall(best_jump_wall).poly_id);
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
+		}
+	}
+
+	// Have we landed directly on a jump poly?
+	// But ONLY if we are set to allow jump downs.
+	if (is_link_internal_jump_down(p_source_wall_id)) {
+		i32 highest_poly_height = INT32_MIN;
+		u32 best_jump_poly = UINT32_MAX;
+
+		for (u32 n = 0; n < info.num_jump_polys; n++) {
+			u32 poly_id = jump_data.jump_poly_ids[info.first_jump_poly + n];
+			if (poly_contains_point(poly_id, p_from)) {
+				i32 poly_height = find_height_on_poly_plane(poly_id, p_from);
+
+				if (poly_height > highest_poly_height) {
+					highest_poly_height = poly_height;
+					best_jump_poly = poly_id;
+				}
+			}
+		}
+
+		if (best_jump_poly != UINT32_MAX) {
+			// We can transfer directly to this poly below.
+			r_agent.set_poly_id(best_jump_poly);
+			r_agent.clear_wall_id();
+			r_agent.ceiling_poly_id = UINT32_MAX;
+
+			// Deal with a special case.
+			// Often at low speed, leaving a lip can leave us ON TOP of the ceiling of the lower floor poly.
+			// This can result in an awkward snap.
+			// I'm reusing the solution I used for external jumps here.
+			// I set a grounded flag to false, and only start checking for ceilings again once the agent has hit the floor.
+			// This should just about work for normal agents, but may not work for flying .. so this may need revisiting,
+			// or flying agents might need restricting to areas where they can't drop down from platforms.
+			r_agent.force_off_floor(false);
+			return JumpWithinMeshResult::CROSSED_TO_POLY;
 		}
 	}
 
