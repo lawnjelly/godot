@@ -46,13 +46,24 @@ class NavigationMeshGenerator : public Object {
 
 	static NavigationMeshGenerator *singleton;
 
+public:
+	struct Output {
+		Vector<float> &vertices;
+		Vector<int> &indices;
+		Vector<uint8_t> *material_flags = nullptr;
+		Output(Vector<float> &p_verts, Vector<int> &p_inds, Vector<uint8_t> *p_flags = nullptr) :
+				vertices(p_verts), indices(p_inds), material_flags(p_flags) {}
+	};
+
+	static uint8_t _find_material_flags(const Ref<Material> &p_material);
+
 protected:
 	static void _bind_methods();
 
 	static void _add_vertex(const Vector3 &p_vec3, Vector<float> &p_vertices);
-	static void _add_mesh(const Ref<Mesh> &p_mesh, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices);
-	static void _add_mesh_array(const Array &p_array, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices);
-	static void _add_faces(const PoolVector3Array &p_faces, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices);
+	static void _add_mesh(const Ref<Mesh> &p_mesh, const Transform &p_xform, const Output &r_output);
+	static void _add_mesh_array(const Array &p_array, const Transform &p_xform, const Output &r_output);
+	static void _add_faces(const PoolVector3Array &p_faces, const Transform &p_xform, const Output &r_output);
 
 	static void _convert_detail_mesh_to_native_navigation_mesh(const rcPolyMeshDetail *p_detail_mesh, Ref<NavigationMesh> p_nav_mesh);
 	static void _build_recast_navigation_mesh(
@@ -69,6 +80,11 @@ protected:
 			Vector<int> &indices);
 
 public:
+	enum TriMaterialFlags : uint8_t {
+		TRI_MATERIAL_NONE = 0,
+		TRI_MATERIAL_DOUBLE_SIDED = 1 << 0,
+	};
+
 	static NavigationMeshGenerator *get_singleton();
 
 	NavigationMeshGenerator();
@@ -77,7 +93,7 @@ public:
 	void bake(Ref<NavigationMesh> p_nav_mesh, Node *p_node);
 	void clear(Ref<NavigationMesh> p_nav_mesh);
 
-	static void _parse_geometry(const Transform &p_navmesh_xform, Node *p_node, Vector<float> &p_vertices, Vector<int> &p_indices, int p_generate_from, uint32_t p_collision_mask, bool p_recurse_children);
+	static void _parse_geometry(const Transform &p_navmesh_xform, Node *p_node, const Output &r_output, int p_generate_from, uint32_t p_collision_mask, bool p_recurse_children);
 };
 
 #endif

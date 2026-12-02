@@ -987,6 +987,8 @@ bool NPMesh::bake(Node *p_node) {
 
 	Vector<float> vertices;
 	Vector<int> indices;
+	Vector<uint8_t> material_flags;
+	NavigationMeshGenerator::Output output(vertices, indices, &material_flags);
 
 	Transform navmesh_xform = Object::cast_to<Spatial>(p_node)->get_global_transform().affine_inverse();
 
@@ -1007,7 +1009,8 @@ bool NPMesh::bake(Node *p_node) {
 #ifdef DEV_ENABLED
 		print_verbose("Baking NPMesh for node " + node->get_name());
 #endif
-		NavigationMeshGenerator::_parse_geometry(navmesh_xform, node, vertices, indices, geometry_type, collision_mask, recurse_children);
+
+		NavigationMeshGenerator::_parse_geometry(navmesh_xform, node, output, geometry_type, collision_mask, recurse_children);
 	}
 
 	print_line("Baked " + itos(vertices.size()) + " vertices, " + itos(indices.size()) + " indices.");
@@ -1043,7 +1046,14 @@ bool NPMesh::bake(Node *p_node) {
 			bake_params.max_verts_per_poly = MIN(bake_params.max_verts_per_poly, 8);
 		}
 
-		baker.bake(bake_params, NavPhysics::Span((const u32 *)indices.ptr(), (u32)indices.size()), NavPhysics::Span((const NavPhysics::FPoint3 *)vertices.ptr(), (u32)(vertices.size() / 3)), baked_mesh_data_floor, baked_mesh_data_ceiling);
+		// Check the flags between the NavigationMeshGenerator and the NavPhysics::Baker haven't got out of sync.
+		// (We could translate them, but no need for now, providing they are identical).
+		static_assert((u32)NavigationMeshGenerator::TRI_MATERIAL_DOUBLE_SIDED == (u32)NavPhysics::Baker::TRI_DOUBLE_SIDED, "Material flags must be kept in sync.");
+
+		// If desired, mask the material flags here, in order to allow the user to select which the baker should
+		// take into account (e.g. double sided materials etc).
+
+		baker.bake(bake_params, NavPhysics::Span((const u32 *)indices.ptr(), (u32)indices.size()), NavPhysics::Span((const NavPhysics::FPoint3 *)vertices.ptr(), (u32)(vertices.size() / 3)), baked_mesh_data_floor, baked_mesh_data_ceiling, NavPhysics::Span(material_flags.ptr(), (u32)material_flags.size()));
 
 		// Translate into Godot format.
 		// FLOOR

@@ -65,17 +65,44 @@
 
 NavigationMeshGenerator *NavigationMeshGenerator::singleton = NULL;
 
+uint8_t NavigationMeshGenerator::_find_material_flags(const Ref<Material> &p_material) {
+	uint8_t flags = 0;
+
+	if (p_material.is_null()) {
+		return flags;
+	}
+
+	// Spatial materials.
+	Ref<SpatialMaterial> spatial_mat = p_material;
+	if (spatial_mat.is_valid()) {
+		if (spatial_mat->get_cull_mode() == SpatialMaterial::CULL_DISABLED) {
+			flags |= TRI_MATERIAL_DOUBLE_SIDED;
+		}
+	} else {
+		// Shaders.
+		Ref<ShaderMaterial> shader_mat = p_material;
+		if (shader_mat.is_valid() && shader_mat->get_shader().is_valid()) {
+			String code = shader_mat->get_shader()->get_code();
+			if (code.find("cull_disabled") != -1) {
+				flags |= TRI_MATERIAL_DOUBLE_SIDED;
+			}
+		}
+	}
+
+	return flags;
+}
+
 void NavigationMeshGenerator::_add_vertex(const Vector3 &p_vec3, Vector<float> &p_vertices) {
 	p_vertices.push_back(p_vec3.x);
 	p_vertices.push_back(p_vec3.y);
 	p_vertices.push_back(p_vec3.z);
 }
 
-void NavigationMeshGenerator::_add_mesh(const Ref<Mesh> &p_mesh, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices) {
+void NavigationMeshGenerator::_add_mesh(const Ref<Mesh> &p_mesh, const Transform &p_xform, const Output &r_output) {
 	int current_vertex_count;
 
 	for (int i = 0; i < p_mesh->get_surface_count(); i++) {
-		current_vertex_count = p_vertices.size() / 3;
+		current_vertex_count = r_output.vertices.size() / 3;
 
 		print_line("\t_add_mesh surface " + itos(i));
 
@@ -96,6 +123,14 @@ void NavigationMeshGenerator::_add_mesh(const Ref<Mesh> &p_mesh, const Transform
 
 		int face_count = index_count / 3;
 
+		// Material.
+		// Note we aren't yet taking account of MeshInstance materials, or MeshInstance overrides here.
+		uint8_t material_flags = 0;
+		if (r_output.material_flags) {
+			Ref<Material> material = p_mesh->surface_get_material(i);
+			material_flags = _find_material_flags(material);
+		}
+
 		Array a = p_mesh->surface_get_arrays(i);
 
 		PoolVector<Vector3> mesh_vertices = a[Mesh::ARRAY_VERTEX];
@@ -106,31 +141,42 @@ void NavigationMeshGenerator::_add_mesh(const Ref<Mesh> &p_mesh, const Transform
 			PoolVector<int>::Read ir = mesh_indices.read();
 
 			for (int j = 0; j < mesh_vertices.size(); j++) {
-				_add_vertex(p_xform.xform(vr[j]), p_vertices);
+				_add_vertex(p_xform.xform(vr[j]), r_output.vertices);
 			}
 
 			for (int j = 0; j < face_count; j++) {
 				// CCW
-				p_indices.push_back(current_vertex_count + (ir[j * 3 + 0]));
-				p_indices.push_back(current_vertex_count + (ir[j * 3 + 2]));
-				p_indices.push_back(current_vertex_count + (ir[j * 3 + 1]));
+				r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 0]));
+				r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 2]));
+				r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 1]));
 			}
+			if (r_output.material_flags) {
+				for (int j = 0; j < face_count; j++) {
+					r_output.material_flags->push_back(material_flags);
+				}
+			}
+
 		} else {
 			face_count = mesh_vertices.size() / 3;
 			for (int j = 0; j < face_count; j++) {
-				_add_vertex(p_xform.xform(vr[j * 3 + 0]), p_vertices);
-				_add_vertex(p_xform.xform(vr[j * 3 + 2]), p_vertices);
-				_add_vertex(p_xform.xform(vr[j * 3 + 1]), p_vertices);
+				_add_vertex(p_xform.xform(vr[j * 3 + 0]), r_output.vertices);
+				_add_vertex(p_xform.xform(vr[j * 3 + 2]), r_output.vertices);
+				_add_vertex(p_xform.xform(vr[j * 3 + 1]), r_output.vertices);
 
-				p_indices.push_back(current_vertex_count + (j * 3 + 0));
-				p_indices.push_back(current_vertex_count + (j * 3 + 1));
-				p_indices.push_back(current_vertex_count + (j * 3 + 2));
+				r_output.indices.push_back(current_vertex_count + (j * 3 + 0));
+				r_output.indices.push_back(current_vertex_count + (j * 3 + 1));
+				r_output.indices.push_back(current_vertex_count + (j * 3 + 2));
+			}
+			if (r_output.material_flags) {
+				for (int j = 0; j < face_count; j++) {
+					r_output.material_flags->push_back(material_flags);
+				}
 			}
 		}
 	}
 }
 
-void NavigationMeshGenerator::_add_mesh_array(const Array &p_array, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices) {
+void NavigationMeshGenerator::_add_mesh_array(const Array &p_array, const Transform &p_xform, const Output &r_output) {
 	PoolVector<Vector3> mesh_vertices = p_array[Mesh::ARRAY_VERTEX];
 	PoolVector<Vector3>::Read vr = mesh_vertices.read();
 
@@ -138,36 +184,50 @@ void NavigationMeshGenerator::_add_mesh_array(const Array &p_array, const Transf
 	PoolVector<int>::Read ir = mesh_indices.read();
 
 	const int face_count = mesh_indices.size() / 3;
-	const int current_vertex_count = p_vertices.size() / 3;
+	const int current_vertex_count = r_output.vertices.size() / 3;
 
 	for (int j = 0; j < mesh_vertices.size(); j++) {
-		_add_vertex(p_xform.xform(vr[j]), p_vertices);
+		_add_vertex(p_xform.xform(vr[j]), r_output.vertices);
 	}
 
 	for (int j = 0; j < face_count; j++) {
 		// CCW
-		p_indices.push_back(current_vertex_count + (ir[j * 3 + 0]));
-		p_indices.push_back(current_vertex_count + (ir[j * 3 + 2]));
-		p_indices.push_back(current_vertex_count + (ir[j * 3 + 1]));
+		r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 0]));
+		r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 2]));
+		r_output.indices.push_back(current_vertex_count + (ir[j * 3 + 1]));
+	}
+
+	if (r_output.material_flags) {
+		for (int j = 0; j < face_count; j++) {
+			// No info, but we'll keep in sync.
+			r_output.material_flags->push_back(0);
+		}
 	}
 }
 
-void NavigationMeshGenerator::_add_faces(const PoolVector3Array &p_faces, const Transform &p_xform, Vector<float> &p_vertices, Vector<int> &p_indices) {
+void NavigationMeshGenerator::_add_faces(const PoolVector3Array &p_faces, const Transform &p_xform, const Output &r_output) {
 	int face_count = p_faces.size() / 3;
-	int current_vertex_count = p_vertices.size() / 3;
+	int current_vertex_count = r_output.vertices.size() / 3;
 
 	for (int j = 0; j < face_count; j++) {
-		_add_vertex(p_xform.xform(p_faces[j * 3 + 0]), p_vertices);
-		_add_vertex(p_xform.xform(p_faces[j * 3 + 1]), p_vertices);
-		_add_vertex(p_xform.xform(p_faces[j * 3 + 2]), p_vertices);
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 0]), r_output.vertices);
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 1]), r_output.vertices);
+		_add_vertex(p_xform.xform(p_faces[j * 3 + 2]), r_output.vertices);
 
-		p_indices.push_back(current_vertex_count + (j * 3 + 0));
-		p_indices.push_back(current_vertex_count + (j * 3 + 2));
-		p_indices.push_back(current_vertex_count + (j * 3 + 1));
+		r_output.indices.push_back(current_vertex_count + (j * 3 + 0));
+		r_output.indices.push_back(current_vertex_count + (j * 3 + 2));
+		r_output.indices.push_back(current_vertex_count + (j * 3 + 1));
+	}
+
+	if (r_output.material_flags) {
+		for (int j = 0; j < face_count; j++) {
+			// No info, but we'll keep in sync.
+			r_output.material_flags->push_back(0);
+		}
 	}
 }
 
-void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, Node *p_node, Vector<float> &p_vertices, Vector<int> &p_indices, int p_generate_from, uint32_t p_collision_mask, bool p_recurse_children) {
+void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, Node *p_node, const Output &r_output, int p_generate_from, uint32_t p_collision_mask, bool p_recurse_children) {
 	Spatial *spatial = Object::cast_to<Spatial>(p_node);
 	if (spatial && !spatial->is_visible_in_tree()) {
 #ifdef DEV_ENABLED
@@ -184,7 +244,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 		MeshInstance *mesh_instance = Object::cast_to<MeshInstance>(p_node);
 		Ref<Mesh> mesh = mesh_instance->get_mesh();
 		if (mesh.is_valid()) {
-			_add_mesh(mesh, p_navmesh_xform * mesh_instance->get_global_transform(), p_vertices, p_indices);
+			_add_mesh(mesh, p_navmesh_xform * mesh_instance->get_global_transform(), r_output);
 		}
 	}
 
@@ -199,7 +259,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 					n = multimesh->get_instance_count();
 				}
 				for (int i = 0; i < n; i++) {
-					_add_mesh(mesh, p_navmesh_xform * multimesh_instance->get_global_transform() * multimesh->get_instance_transform(i), p_vertices, p_indices);
+					_add_mesh(mesh, p_navmesh_xform * multimesh_instance->get_global_transform() * multimesh->get_instance_transform(i), r_output);
 				}
 			}
 		}
@@ -212,7 +272,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 		if (!meshes.empty()) {
 			Ref<Mesh> mesh = meshes[1];
 			if (mesh.is_valid()) {
-				_add_mesh(mesh, p_navmesh_xform * csg_shape->get_global_transform(), p_vertices, p_indices);
+				_add_mesh(mesh, p_navmesh_xform * csg_shape->get_global_transform(), r_output);
 			}
 		}
 	}
@@ -243,7 +303,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CubeMesh::create_mesh_array(arr, box->get_extents() * 2.0);
-						_add_mesh_array(arr, transform, p_vertices, p_indices);
+						_add_mesh_array(arr, transform, r_output);
 					}
 
 					CapsuleShape *capsule = Object::cast_to<CapsuleShape>(*s);
@@ -251,7 +311,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CapsuleMesh::create_mesh_array(arr, capsule->get_radius(), capsule->get_height() / 2.0);
-						_add_mesh_array(arr, transform, p_vertices, p_indices);
+						_add_mesh_array(arr, transform, r_output);
 					}
 
 					CylinderShape *cylinder = Object::cast_to<CylinderShape>(*s);
@@ -259,7 +319,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CylinderMesh::create_mesh_array(arr, cylinder->get_radius(), cylinder->get_radius(), cylinder->get_height());
-						_add_mesh_array(arr, transform, p_vertices, p_indices);
+						_add_mesh_array(arr, transform, r_output);
 					}
 
 					SphereShape *sphere = Object::cast_to<SphereShape>(*s);
@@ -267,12 +327,12 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						SphereMesh::create_mesh_array(arr, sphere->get_radius(), sphere->get_radius() * 2.0);
-						_add_mesh_array(arr, transform, p_vertices, p_indices);
+						_add_mesh_array(arr, transform, r_output);
 					}
 
 					ConcavePolygonShape *concave_polygon = Object::cast_to<ConcavePolygonShape>(*s);
 					if (concave_polygon) {
-						_add_faces(concave_polygon->get_faces(), transform, p_vertices, p_indices);
+						_add_faces(concave_polygon->get_faces(), transform, r_output);
 					}
 
 					ConvexPolygonShape *convex_polygon = Object::cast_to<ConvexPolygonShape>(*s);
@@ -295,7 +355,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 								}
 							}
 
-							_add_faces(faces, transform, p_vertices, p_indices);
+							_add_faces(faces, transform, r_output);
 						}
 					}
 
@@ -338,7 +398,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 								}
 							}
 							if (vertex_array.size() > 0) {
-								_add_faces(vertex_array, transform, p_vertices, p_indices);
+								_add_faces(vertex_array, transform, r_output);
 							}
 						}
 					}
@@ -358,7 +418,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 				Ref<Mesh> mesh = meshes[i + 1];
 				if (mesh.is_valid()) {
 					Transform mesh_xform = meshes[i];
-					_add_mesh(mesh, p_navmesh_xform * xform * mesh_xform, p_vertices, p_indices);
+					_add_mesh(mesh, p_navmesh_xform * xform * mesh_xform, r_output);
 				}
 			}
 		}
@@ -376,14 +436,14 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						SphereMesh::create_mesh_array(arr, radius, radius * 2.0);
-						_add_mesh_array(arr, shapes[i], p_vertices, p_indices);
+						_add_mesh_array(arr, shapes[i], r_output);
 					} break;
 					case PhysicsServer::SHAPE_BOX: {
 						Vector3 extents = data;
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CubeMesh::create_mesh_array(arr, extents * 2.0);
-						_add_mesh_array(arr, shapes[i], p_vertices, p_indices);
+						_add_mesh_array(arr, shapes[i], r_output);
 					} break;
 					case PhysicsServer::SHAPE_CAPSULE: {
 						Dictionary dict = data;
@@ -392,7 +452,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CapsuleMesh::create_mesh_array(arr, radius, height * 0.5);
-						_add_mesh_array(arr, shapes[i], p_vertices, p_indices);
+						_add_mesh_array(arr, shapes[i], r_output);
 					} break;
 					case PhysicsServer::SHAPE_CYLINDER: {
 						Dictionary dict = data;
@@ -401,7 +461,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 						Array arr;
 						arr.resize(VS::ARRAY_MAX);
 						CylinderMesh::create_mesh_array(arr, radius, radius, height);
-						_add_mesh_array(arr, shapes[i], p_vertices, p_indices);
+						_add_mesh_array(arr, shapes[i], r_output);
 					} break;
 					case PhysicsServer::SHAPE_CONVEX_POLYGON: {
 						PoolVector3Array vertices = data;
@@ -422,12 +482,12 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 								}
 							}
 
-							_add_faces(faces, shapes[i], p_vertices, p_indices);
+							_add_faces(faces, shapes[i], r_output);
 						}
 					} break;
 					case PhysicsServer::SHAPE_CONCAVE_POLYGON: {
 						PoolVector3Array faces = data;
-						_add_faces(faces, shapes[i], p_vertices, p_indices);
+						_add_faces(faces, shapes[i], r_output);
 					} break;
 					case PhysicsServer::SHAPE_HEIGHTMAP: {
 						Dictionary dict = data;
@@ -469,7 +529,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 								}
 							}
 							if (vertex_array.size() > 0) {
-								_add_faces(vertex_array, shapes[i], p_vertices, p_indices);
+								_add_faces(vertex_array, shapes[i], r_output);
 							}
 						}
 					} break;
@@ -484,7 +544,7 @@ void NavigationMeshGenerator::_parse_geometry(const Transform &p_navmesh_xform, 
 
 	if (p_recurse_children) {
 		for (int i = 0; i < p_node->get_child_count(); i++) {
-			_parse_geometry(p_navmesh_xform, p_node->get_child(i), p_vertices, p_indices, p_generate_from, p_collision_mask, p_recurse_children);
+			_parse_geometry(p_navmesh_xform, p_node->get_child(i), r_output, p_generate_from, p_collision_mask, p_recurse_children);
 		}
 	}
 }
@@ -749,11 +809,14 @@ void NavigationMeshGenerator::bake(Ref<NavigationMesh> p_nav_mesh, Node *p_node)
 	}
 
 	Transform navmesh_xform = Object::cast_to<Spatial>(p_node)->get_global_transform().affine_inverse();
+
+	Output output(vertices, indices);
+
 	for (const List<Node *>::Element *E = parse_nodes.front(); E; E = E->next()) {
 		NavigationMesh::ParsedGeometryType geometry_type = p_nav_mesh->get_parsed_geometry_type();
 		uint32_t collision_mask = p_nav_mesh->get_collision_mask();
 		bool recurse_children = p_nav_mesh->get_source_geometry_mode() != NavigationMesh::SOURCE_GEOMETRY_GROUPS_EXPLICIT;
-		_parse_geometry(navmesh_xform, E->get(), vertices, indices, geometry_type, collision_mask, recurse_children);
+		_parse_geometry(navmesh_xform, E->get(), output, geometry_type, collision_mask, recurse_children);
 	}
 
 	if (vertices.size() > 0 && indices.size() > 0) {

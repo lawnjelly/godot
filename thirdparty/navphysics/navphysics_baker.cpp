@@ -1482,19 +1482,19 @@ void Baker::_build_open_spans(i32 agent_height_units, bool is_ceiling) {
 
 void Baker::_bake_tile(Tile &r_tile, Span<u32> p_indices, const Vector<IPoint3> &p_qverts, Span<u8> p_tri_flags) {
 	IPoint3 c[3];
-	
+
 	for (u32 n = 0; n < r_tile.tris.size(); n++) {
 		u32 tri_id = r_tile.tris[n];
 		const u32 *inds = p_indices.ptr() + (tri_id * 3);
-		
+
 		c[0] = p_qverts[*inds++];
 		c[1] = p_qverts[*inds++];
 		c[2] = p_qverts[*inds++];
-		
+
 		const u8 tri_flags = (p_tri_flags.size() > 0) ? p_tri_flags[tri_id] : TRI_NONE;
 		_bake_tri(r_tile, c, tri_flags);
 	}
-	
+
 	const i32 merge_eps = int_params_floor.merge_eps_units;
 	for (u32 l = 0; l < NUM_VOXELS; l++) {
 		_consolidate_spans(l, merge_eps);
@@ -1750,8 +1750,7 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const IPoint3 p[3], u8 p_tri_flags
 			Math::U128::mul_u64(nx_abs, nx_abs) +
 			ny_sq +
 			Math::U128::mul_u64(nz_abs, nz_abs);
-	
-	
+
 	const i64 up_y = parameters.input_is_counter_clockwise ? norm_y : -norm_y;
 	if (!norm_sq.is_zero()) {
 		const bool double_sided = (p_tri_flags & TRI_DOUBLE_SIDED) != 0;
@@ -1761,7 +1760,7 @@ Baker::TriVoxelCache Baker::prepare_tri_cache(const IPoint3 p[3], u8 p_tri_flags
 		const bool pass_ceiling_slope =
 				Math::mul_cmp_u128(ny_sq, Math::U128::from_u64(Math::NP_Q30_ONE),
 						norm_sq, Math::U128::from_u64(int_params_ceiling.cos_max_slope_sq_q30)) >= 0;
-		
+
 		c.is_walkable_top = (double_sided || up_y > 0) && pass_floor_slope;
 		c.is_walkable_bottom = (double_sided || up_y < 0) && pass_ceiling_slope;
 	}
@@ -1808,7 +1807,18 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 	NP_ERR_FAIL_COND((p_indices.size() % 3) != 0);
 	const u32 num_tris = p_indices.size() / 3;
-	NP_ERR_FAIL_COND(p_tri_flags.size() != 0 && p_tri_flags.size() != num_tris);
+
+	// Are the material flags valid?
+	Span<u8> tri_material_flags = Span<u8>();
+	if (p_tri_flags.size()) {
+		if (p_tri_flags.size() == num_tris) {
+			tri_material_flags = p_tri_flags;
+		} else {
+			log("Baker::bake tri_material_flags are not supported for one of the mesh types, ignoring.");
+		}
+	}
+
+	log(String("baking from ") + tri_material_flags.size() + " material flags.");
 
 	parameters = p_parameters;
 	parameters.quantize_bits = CLAMP(parameters.quantize_bits, 10u, 24u);
@@ -1979,7 +1989,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			Tile &tile = data.get_tile(IPoint2(x, y));
 
 			voxels.clear();
-			_bake_tile(tile, p_indices, q_verts, p_tri_flags);
+			_bake_tile(tile, p_indices, q_verts, tri_material_flags);
 
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				const bool is_ceiling = (ceiling_run != 0);
@@ -2045,11 +2055,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_altitude,
 				post_fallback_y_dev,
 				post_min_collapse_len);
-		
+
 		const bool has_jumps = (curr_ip.max_jump_height_units > 0) || (curr_parameters.max_drop_height >= 0);
 		if (!is_ceiling && has_jumps) {
-		
-		//if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
+			//if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
 			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
 			const i32 max_xz_dist = curr_ip.agent_radius_units + ledge_erode_pad + ((5 * curr_ip.voxel_size_units + 1) / 2);
 			const i32 min_jump_dy = MAX(post_fallback_y_dev, curr_ip.max_climb_units / 2);
