@@ -760,7 +760,7 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 	// Keep the agent height updated if we are jumping.
 	if ((!r_agent.is_on_floor() || r_agent.get_jump_velocity() > 0) && !r_agent.is_poly_id_null() && r_agent.grounded) {
 		i32 height;
-		if (mesh.find_ceiling_height(r_agent.get_poly_id(), r_agent.get_pos().xz(), height, r_agent.ceiling_poly_id)) {
+		if (mesh.find_ceiling_height(r_agent.get_poly_id(), r_agent.floor_height + r_agent.get_fp_data().collision_height, r_agent.get_pos().xz(), height, r_agent.ceiling_poly_id)) {
 #ifdef NP_DEV_ENABLED
 			// Set debug position for client.
 			FPoint3 debug_pos = mesh.fixed_point_to_float(r_agent.get_pos());
@@ -1116,7 +1116,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 	IPoint2 pt_from = r_agent.get_2d_pos();
 	IPoint2 pt_to = pt_from + r_agent_velocity;
 	i32 ceiling_height = 0;
-	if (!mesh.find_ceiling_height(r_agent.get_poly_id(), pt_to, ceiling_height, r_agent.ceiling_poly_id)) {
+	if (!mesh.find_ceiling_height(r_agent.get_poly_id(),r_agent.floor_height + r_agent.get_fp_data().collision_height, pt_to, ceiling_height, r_agent.ceiling_poly_id)) {
 		return;
 	}
 

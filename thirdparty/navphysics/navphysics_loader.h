@@ -101,6 +101,7 @@ public:
 		AABB aabb;
 
 		u32 agent_radius = 0;
+		u32 agent_height = 0;
 	};
 
 	bool bake_mesh(const SourceMeshData &p_source_mesh, const SourceMeshData &p_source_ceiling_mesh, Mesh &r_mesh);

@@ -1197,9 +1197,9 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			}
 		}
 	}
-	
+
 	bool falling_blocked_by_wall_ahead = false;
-	
+
 	if (best_jump_wall != UINT32_MAX) {
 		// The agent must be higher than the jump link in order to be able to traverse.
 		i32 height_to_platform = best_local_jump_dest.y - agent_height;
@@ -1226,7 +1226,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			//log(String("crossing to jump wall ") + best_jump_wall + " on poly_id " + get_wall(best_jump_wall).poly_id);
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
 		}
-		
+
 		falling_blocked_by_wall_ahead = height_to_platform <= r_agent.get_fp_data().collision_height;
 	}
 
@@ -2181,7 +2181,7 @@ i64 Mesh::wall_cross(u32 p_wall_id, const IPoint2 &p_pt) const {
 	return wall_vec.cross(point_vec);
 }
 
-bool Mesh::find_ceiling_height(u32 p_floor_poly_id, const IPoint2 &p_pt, i32 &r_height, u32 &r_ceiling_poly_id_hint) const {
+bool Mesh::find_ceiling_height(u32 p_floor_poly_id, i32 p_minimum_ceiling_height, const IPoint2 &p_pt, i32 &r_ceiling_height, u32 &r_ceiling_poly_id_hint) const {
 	u32 best_ceiling_poly_id = UINT32_MAX;
 
 	// Important. To be totally accurate, we should take into account the heights.
@@ -2194,8 +2194,12 @@ bool Mesh::find_ceiling_height(u32 p_floor_poly_id, const IPoint2 &p_pt, i32 &r_
 	// so we don't need to check the others.
 	if (r_ceiling_poly_id_hint != UINT32_MAX) {
 		if (poly_contains_point(r_ceiling_poly_id_hint, p_pt, true)) {
-			best_ceiling_poly_id = r_ceiling_poly_id_hint;
-			lowest_hit_point = find_height_on_poly_plane(best_ceiling_poly_id, p_pt, true);
+			i32 poly_height = find_height_on_poly_plane(r_ceiling_poly_id_hint, p_pt, true);
+
+			if (poly_height > p_minimum_ceiling_height) {
+				best_ceiling_poly_id = r_ceiling_poly_id_hint;
+				lowest_hit_point = poly_height;
+			}
 		}
 	}
 
@@ -2237,7 +2241,12 @@ bool Mesh::find_ceiling_height(u32 p_floor_poly_id, const IPoint2 &p_pt, i32 &r_
 		}
 
 		i32 poly_hit_height = find_height_on_poly_plane(ceil_poly_id, p_pt, true);
+
 		if (poly_hit_height > lowest_hit_point) {
+			continue;
+		}
+
+		if (poly_hit_height <= p_minimum_ceiling_height) {
 			continue;
 		}
 
@@ -2246,7 +2255,7 @@ bool Mesh::find_ceiling_height(u32 p_floor_poly_id, const IPoint2 &p_pt, i32 &r_
 	}
 
 	if (best_ceiling_poly_id != UINT32_MAX) {
-		r_height = lowest_hit_point;
+		r_ceiling_height = lowest_hit_point;
 
 		// Store this on the agent, for the hint next time.
 		r_ceiling_poly_id_hint = best_ceiling_poly_id;

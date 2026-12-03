@@ -1502,7 +1502,7 @@ bool NPMesh::clear() {
 bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ceiling) {
 	//bool NPMesh::bake_load(const Vector3 *p_verts, uint32_t p_num_verts, const uint32_t *p_indices, uint32_t p_num_indices) {
 	NavPhysics::Loader loader;
-	NavPhysics::Loader::SourceMeshData source;
+	NavPhysics::Loader::SourceMeshData source_floor;
 	NavPhysics::Loader::SourceMeshData source_ceiling;
 
 	NavPhysics::TVector<NavPhysics::FPoint3> np_verts;
@@ -1540,28 +1540,35 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 		ceil_poly_num_inds[n] = p_ceiling.polys[n].num_indices;
 	}
 
-	source.num_verts = np_verts.size();
-	source.verts = np_verts.ptr();
-	source.num_indices = np_inds.size();
-	source.indices = np_inds.ptr();
+	source_floor.num_verts = np_verts.size();
+	source_floor.verts = np_verts.ptr();
+	source_floor.num_indices = np_inds.size();
+	source_floor.indices = np_inds.ptr();
 	if (p_navmesh.loader_edge_flags.size()) {
 		// Note we aren't doing a conversion here to NavPhysics types,
 		// the data should be u8 compatible.
-		source.edge_flags = p_navmesh.loader_edge_flags.ptr();
+		source_floor.edge_flags = p_navmesh.loader_edge_flags.ptr();
 	}
-	source.num_polys = poly_num_inds.size();
-	source.poly_num_indices = poly_num_inds.ptr();
+	source_floor.num_polys = poly_num_inds.size();
+	source_floor.poly_num_indices = poly_num_inds.ptr();
 
 	if (data.bake_params_agent.is_valid()) {
-		source.params.agent_radius = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
+		// Setup the agent params.
+		source_floor.params.agent_radius = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
+		source_floor.params.agent_height = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
+		source_floor.params.agent_max_jump = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
+		source_floor.params.agent_max_drop = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);
 	} else {
 		WARN_PRINT("NPBackParams_Agent is unset, using default.");
 	}
 	if (data.bake_params_mesh.is_valid()) {
-		source.params.exit_lip = data.bake_params_mesh->get_param(NPBakeParams_Mesh::PARAM_EXIT_LIP);
+		source_floor.params.exit_lip = data.bake_params_mesh->get_param(NPBakeParams_Mesh::PARAM_EXIT_LIP);
 	} else {
 		WARN_PRINT("NPBackParams_Mesh is unset, using default.");
 	}
+
+	// Copy agent params from the floor source.
+	source_ceiling.params = source_floor.params;
 
 	source_ceiling.num_verts = np_ceil_verts.size();
 	source_ceiling.verts = np_ceil_verts.ptr();
@@ -1573,7 +1580,7 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	NP_DEV_ASSERT(mesh);
 
-	loader.bake_mesh(source, source_ceiling, *mesh);
+	loader.bake_mesh(source_floor, source_ceiling, *mesh);
 
 	return true;
 }

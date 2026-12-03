@@ -12,7 +12,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 110
+#define NAVPHYSICS_FILE_VERSION 111
 
 namespace NavPhysics {
 
@@ -791,14 +791,12 @@ void Loader::_calculate_extension_params(Mesh &r_mesh) {
 	// Scale the agent size in fixed point, this is for use later
 	// in extending planks.
 	if (aabb_max_size > 0) {
-		float agent_radius = (r_mesh.mesh_params.agent_radius / aabb_max_size) * FPoint2::FP_RANGE;
-		r_mesh.extension_data.agent_radius = MAX(0, agent_radius);
-
-		float agent_lip = (r_mesh.mesh_params.exit_lip / aabb_max_size) * FPoint2::FP_RANGE;
-		r_mesh.extension_data.agent_lip = MAX(0, agent_lip);
+		r_mesh.extension_data.agent_radius = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_radius));
+		r_mesh.extension_data.agent_height = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_height));
+		r_mesh.extension_data.agent_lip = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.exit_lip));
 		
-		r_mesh.extension_data.agent_max_jump = r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_jump);
-		r_mesh.extension_data.agent_max_drop = r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_drop);
+		r_mesh.extension_data.agent_max_jump = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_jump));
+		r_mesh.extension_data.agent_max_drop = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_drop));
 	} else {
 		log("WARNING: NavMesh AABB dimension is zero, agent radius cannot be calculated.");
 	}
@@ -1192,6 +1190,7 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 	}
 
 	d.agent_radius = p_mesh.extension_data.agent_radius;
+	d.agent_height = p_mesh.extension_data.agent_height;
 
 	/*
 	d.num_verts = p_mesh.get_num_verts();
@@ -1356,6 +1355,10 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	log_load("AABB read OK.");
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.agent_radius)) {
 		log("Failed to read agent_radius.");
+		return false;
+	}
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.agent_height)) {
+		log("Failed to read agent_height.");
 		return false;
 	}
 
@@ -1568,6 +1571,7 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_fpoint3(_save_data, md.aabb.size);
 
 	RawLoader::write_u32(_save_data, md.agent_radius);
+	RawLoader::write_u32(_save_data, md.agent_height);
 
 	prepare_raw_data_submesh(md.floor);
 	prepare_raw_data_submesh(md.ceiling);
@@ -1644,6 +1648,7 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 		return false;
 
 	r_mesh.extension_data.agent_radius = p_data.agent_radius;
+	r_mesh.extension_data.agent_height = p_data.agent_height;
 
 	// FLOOR
 	load_working_data_submesh(p_data.floor, r_mesh.floor);
