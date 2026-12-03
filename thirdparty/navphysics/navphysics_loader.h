@@ -145,7 +145,7 @@ private:
 	void find_floor_ceiling_links(Mesh &r_mesh);
 	void sort_floor_ceiling_links(Mesh &r_mesh, u32 p_floor_poly_id);
 	void _finalize_wall_pairs(Mesh &r_mesh, const Vector<Mesh::WallPair> &p_wall_pairs, u32 p_wall_flags);
-	bool does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, u32 p_floor_poly_id, u32 p_ceiling_poly_id) const;
+	bool does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, i32 p_baked_agent_height, u32 p_floor_poly_id, u32 p_ceiling_poly_id) const;
 	void _get_poly_points(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling, Vector<IPoint3> &r_pts, Vector<FPoint3> &r_pts3) const;
 
 	void find_index_nexts(Mesh &r_dest);

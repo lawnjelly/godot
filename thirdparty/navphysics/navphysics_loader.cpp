@@ -602,7 +602,7 @@ void Loader::_get_poly_points(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling,
 	}
 }
 
-bool Loader::does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, u32 p_floor_poly_id, u32 p_ceiling_poly_id) const {
+bool Loader::does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, i32 p_baked_agent_height, u32 p_floor_poly_id, u32 p_ceiling_poly_id) const {
 	// Get the points of each....
 	Vector<IPoint3> fpoints;
 	Vector<FPoint3> fpoints3;
@@ -614,15 +614,17 @@ bool Loader::does_floor_and_ceiling_poly_collide(const Mesh &p_mesh, u32 p_floor
 	_get_poly_points(p_mesh, p_ceiling_poly_id, true, cpoints, cpoints3);
 
 	// Ignore if ceiling is below the floor.
-	freal floor_lowest = FLT_MAX;
-	for (u32 n = 0; n < fpoints3.size(); n++) {
-		floor_lowest = MIN(floor_lowest, fpoints3[n].y);
+	i32 floor_lowest = INT32_MAX;
+	for (u32 n = 0; n < fpoints.size(); n++) {
+		floor_lowest = MIN(floor_lowest, fpoints[n].y);
 	}
-	freal ceil_highest = -FLT_MAX;
-	for (u32 n = 0; n < cpoints3.size(); n++) {
-		ceil_highest = MAX(ceil_highest, cpoints3[n].y);
+	i32 ceil_highest = INT32_MIN;
+	for (u32 n = 0; n < cpoints.size(); n++) {
+		ceil_highest = MAX(ceil_highest, cpoints[n].y);
 	}
-	if (ceil_highest <= floor_lowest) {
+
+	// The potential ceiling has to be at least above head height to be a valid ceiling.
+	if (ceil_highest <= (floor_lowest + p_baked_agent_height)) {
 		return false;
 	}
 
@@ -722,6 +724,7 @@ void Loader::find_floor_ceiling_links(Mesh &r_mesh) {
 	r_mesh._ceiling_links.clear();
 
 	Vector<PolyFinder::CellResult> results;
+	i32 baked_agent_height = r_mesh.extension_data.agent_height;
 
 	for (u32 n = 0; n < r_mesh.floor.get_num_polys(); n++) {
 		PolyExtra &ex = r_mesh.get_poly_extra(n);
@@ -739,7 +742,7 @@ void Loader::find_floor_ceiling_links(Mesh &r_mesh) {
 			for (u32 i = 0; i < cr.num_polys; i++) {
 				u32 ceiling_poly_id = cr.poly_ids[i];
 
-				if (!does_floor_and_ceiling_poly_collide(r_mesh, n, ceiling_poly_id)) {
+				if (!does_floor_and_ceiling_poly_collide(r_mesh, baked_agent_height, n, ceiling_poly_id)) {
 					continue;
 				}
 
@@ -794,7 +797,7 @@ void Loader::_calculate_extension_params(Mesh &r_mesh) {
 		r_mesh.extension_data.agent_radius = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_radius));
 		r_mesh.extension_data.agent_height = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_height));
 		r_mesh.extension_data.agent_lip = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.exit_lip));
-		
+
 		r_mesh.extension_data.agent_max_jump = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_jump));
 		r_mesh.extension_data.agent_max_drop = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_drop));
 	} else {
@@ -2453,7 +2456,7 @@ void Loader::find_zone_links(Mesh &r_dest) {
 
 				// If we got here without a match, we have a broken edge.
 				if (!match) {
-#ifdef NP_DEBUG_PATHFINDING					
+#ifdef NP_DEBUG_PATHFINDING
 					log(String("Adding split link to zone ") + link->to_zone_id + " containing " + link->edges.size() + " edges.");
 #endif
 					ZLink &split_link = links.links.request();
