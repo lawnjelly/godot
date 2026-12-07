@@ -147,22 +147,32 @@ private:
 
 	struct BakedMeshData {
 		struct Poly {
-			u32 first_index = 0;
-			u32 num_indices = 0;
+			uint32_t first_index = 0;
+			uint32_t num_indices = 0;
+		};
+		struct Edge {
+			uint32_t first_drop_poly = 0;
+			uint32_t num_drop_polys = 0;
 		};
 		LocalVector<Vector3> vertices;
-		LocalVector<i32> indices;
+		LocalVector<int32_t> indices;
 		LocalVector<Poly> polys;
 
 		// NavPhysics::LoaderEdgeFlags defined in navphysics_defines.h.
 		// This may be unset, but if set, the number of edges = num_indices.
-		LocalVector<u8> loader_edge_flags;
+		LocalVector<uint8_t> loader_edge_flags;
+
+		// num_edges = num_indices.
+		LocalVector<Edge> edges;
+		LocalVector<uint32_t> drop_poly_ids;
 
 		void clear() {
 			vertices.clear();
 			indices.clear();
 			loader_edge_flags.clear();
 			polys.clear();
+			edges.clear();
+			drop_poly_ids.clear();
 		}
 	};
 

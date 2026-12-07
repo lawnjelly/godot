@@ -1070,6 +1070,25 @@ bool NPMesh::bake(Node *p_node) {
 				const NavPhysics::Baker::NavPolyVert &npv = baked_mesh_data_floor.poly_verts[idx];
 				floor_mesh.indices.push_back(npv.vert);
 				floor_mesh.loader_edge_flags.push_back(npv.edge_flags);
+
+				BakedMeshData::Edge edge;
+
+				if (npv.edge_flags & NavPhysics::Baker::EDGE_JUMP_DOWN) {
+					const NavPhysics::Baker::DropEdge *drop_edge = baked_mesh_data_floor.find_drop_edge(floor_mesh.indices.size() - 1);
+
+					if (drop_edge) {
+						DEV_ASSERT(drop_edge->poly_idx == p);
+						edge.first_drop_poly = floor_mesh.drop_poly_ids.size();
+						DEV_ASSERT(edge.first_drop_poly == drop_edge->first_drop_poly);
+						edge.num_drop_polys = drop_edge->num_drop_polys;
+
+						// Copy the drop poly IDs.
+						for (uint32_t n = 0; n < edge.num_drop_polys; n++) {
+							floor_mesh.drop_poly_ids.push_back(baked_mesh_data_floor.drop_polys[edge.first_drop_poly + n]);
+						}
+					}
+				}
+				floor_mesh.edges.push_back(edge);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
@@ -1110,7 +1129,6 @@ bool NPMesh::bake(Node *p_node) {
 		_build_recast_ceiling_mesh(*get_bake_params_agent().ptr(), *get_bake_params_mesh().ptr(), params, vertices, indices, ceiling_mesh);
 #endif
 
-		//bake_load(nav_mesh.vertices.ptr(), nav_mesh.vertices.size(), (const u32 *)nav_mesh.indices.ptr(), nav_mesh.indices.size());
 		bake_load(floor_mesh, ceiling_mesh);
 	}
 
@@ -1500,7 +1518,6 @@ bool NPMesh::clear() {
 	}
 
 bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ceiling) {
-	//bool NPMesh::bake_load(const Vector3 *p_verts, uint32_t p_num_verts, const uint32_t *p_indices, uint32_t p_num_indices) {
 	NavPhysics::Loader loader;
 	NavPhysics::Loader::SourceMeshData source_floor;
 	NavPhysics::Loader::SourceMeshData source_ceiling;
@@ -1517,23 +1534,13 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 
 	GODOT_VECTOR_TO_NP(p_navmesh.indices, np_inds, i32, u32, pt);
 
-	//	poly_num_inds.resize(p_navmesh.indices.size() / 3);
-	//	for (u32 n = 0; n < poly_num_inds.size(); n++) {
-	//		poly_num_inds[n] = 3;
-	//	}
 	poly_num_inds.resize(p_navmesh.polys.size());
 	for (u32 n = 0; n < p_navmesh.polys.size(); n++) {
 		poly_num_inds[n] = p_navmesh.polys[n].num_indices;
 	}
 
 	GODOT_VECTOR_TO_NP(p_ceiling.vertices, np_ceil_verts, Vector3, NavPhysics::FPoint3, NavPhysics::FPoint3::make(pt.x, pt.y, pt.z));
-
 	GODOT_VECTOR_TO_NP(p_ceiling.indices, np_ceil_inds, i32, u32, pt);
-
-	//	ceil_poly_num_inds.resize(p_ceiling.indices.size() / 3);
-	//	for (u32 n = 0; n < ceil_poly_num_inds.size(); n++) {
-	//		ceil_poly_num_inds[n] = 3;
-	//	}
 
 	ceil_poly_num_inds.resize(p_ceiling.polys.size());
 	for (u32 n = 0; n < p_ceiling.polys.size(); n++) {
