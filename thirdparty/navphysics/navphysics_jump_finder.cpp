@@ -4,7 +4,7 @@
 #include "navphysics_jump_finder.h"
 #include "navphysics_mesh_funcs.h"
 
-#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
+//#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 
 namespace NavPhysics {
 
@@ -15,7 +15,7 @@ void JumpFinder::prereserve_jump_info(Mesh &r_mesh)
 		if (r_mesh.is_link_internal_up_or_down(w))
 		{
 			r_mesh._walls[w].jump_info_id = r_mesh.jump_data.internal_jump_info.size();
-			Mesh::InternalJumpInfo &dest_jump_info = r_mesh.jump_data.internal_jump_info.request();
+			r_mesh.jump_data.internal_jump_info.request();
 		}
 	}
 }
@@ -43,9 +43,15 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 		u32 jump_info_id = data.wall_jump_info[w];
 		if (jump_info_id != UINT32_MAX) {
 			const JumpInfo &source_jump_info = data.jump_infos[jump_info_id];
-
+			
+			
+#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 			r_mesh._walls[w].jump_info_id = r_mesh.jump_data.internal_jump_info.size();
 			Mesh::InternalJumpInfo &dest_jump_info = r_mesh.jump_data.internal_jump_info.request();
+#else
+			NP_DEV_ASSERT(r_mesh._walls[w].jump_info_id != UINT32_MAX);
+			Mesh::InternalJumpInfo &dest_jump_info = r_mesh.jump_data.internal_jump_info[r_mesh._walls[w].jump_info_id];
+#endif
 
 			dest_jump_info.first_jump_wall = r_mesh.jump_data.jump_wall_ids.size();
 			dest_jump_info.num_jump_walls = source_jump_info.to_wall_id.size();

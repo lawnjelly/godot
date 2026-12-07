@@ -1019,8 +1019,6 @@ bool NPMesh::bake(Node *p_node) {
 		BakedMeshData floor_mesh;
 		BakedMeshData ceiling_mesh;
 
-#define TEST_NEW_BAKER
-#ifdef TEST_NEW_BAKER
 		NavPhysics::Baker baker;
 		NavPhysics::Baker::NavMeshData baked_mesh_data_floor;
 		NavPhysics::Baker::NavMeshData baked_mesh_data_ceiling;
@@ -1115,20 +1113,6 @@ bool NPMesh::bake(Node *p_node) {
 			ceiling_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
 		}
 
-#else
-
-		_build_recast_navigation_mesh(*get_bake_params_agent().ptr(), *get_bake_params_mesh().ptr(),
-				params,
-#ifdef TOOLS_ENABLED
-				ep,
-#endif
-				vertices,
-				indices,
-				nav_mesh);
-
-		_build_recast_ceiling_mesh(*get_bake_params_agent().ptr(), *get_bake_params_mesh().ptr(), params, vertices, indices, ceiling_mesh);
-#endif
-
 		bake_load(floor_mesh, ceiling_mesh);
 	}
 
@@ -1141,176 +1125,6 @@ bool NPMesh::bake(Node *p_node) {
 #endif
 
 	return true;
-}
-
-void NPMesh::_prepare_recast_for_baking(const NPBakeParams_Agent &p_params_agent,
-		const NPBakeParams_Mesh &p_params_mesh,
-		const NPBakeParams &p_params,
-		const Vector<float> &p_vertices,
-		const Vector<int> &p_indices,
-		rcBakeData &r_bd) {
-	const float *verts = p_vertices.ptr();
-	const int nverts = p_vertices.size() / 3;
-	const int *tris = p_indices.ptr();
-	const int ntris = p_indices.size() / 3;
-
-	float bmin[3], bmax[3];
-	rcCalcBounds(verts, nverts, bmin, bmax);
-
-	rcConfig cfg;
-	memset(&cfg, 0, sizeof(cfg));
-
-	cfg.cs = p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_CELL_SIZE);
-	cfg.ch = p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_CELL_HEIGHT);
-	cfg.walkableSlopeAngle = p_params_agent.get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
-	cfg.walkableHeight = (int)Math::ceil(p_params_agent.get_param(NPBakeParams_Agent::PARAM_AGENT_HEIGHT) / cfg.ch);
-	cfg.walkableClimb = (int)Math::floor(p_params_agent.get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB) / cfg.ch);
-	cfg.walkableRadius = (int)Math::ceil(p_params_agent.get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS) / cfg.cs);
-	cfg.maxEdgeLen = (int)(p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_EDGE_MAX_LENGTH) / cfg.cs);
-	cfg.maxSimplificationError = p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_EDGE_MAX_ERROR);
-	cfg.minRegionArea = (int)(p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_REGION_MIN_SIZE) * p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_REGION_MIN_SIZE));
-	cfg.mergeRegionArea = (int)(p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_REGION_MERGE_SIZE) * p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_REGION_MERGE_SIZE));
-	cfg.maxVertsPerPoly = (int)p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_VERTS_PER_POLY);
-	cfg.detailSampleDist = MAX(cfg.cs * p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_DETAIL_SAMPLE_DISTANCE), 0.1f);
-	cfg.detailSampleMaxError = cfg.ch * p_params_mesh.get_param(NPBakeParams_Mesh::PARAM_DETAIL_SAMPLE_MAX_ERROR);
-
-	cfg.bmin[0] = bmin[0];
-	cfg.bmin[1] = bmin[1];
-	cfg.bmin[2] = bmin[2];
-	cfg.bmax[0] = bmax[0];
-	cfg.bmax[1] = bmax[1];
-	cfg.bmax[2] = bmax[2];
-
-	/*
-	AABB baking_aabb = p_nav_mesh->get_filter_baking_aabb();
-
-	 bool aabb_has_no_volume = baking_aabb.has_no_area();
-
-	  if (!aabb_has_no_volume) {
-		  Vector3 baking_aabb_offset = p_nav_mesh->get_filter_baking_aabb_offset();
-
-		 cfg.bmin[0] = baking_aabb.position[0] + baking_aabb_offset.x;
-		 cfg.bmin[1] = baking_aabb.position[1] + baking_aabb_offset.y;
-		 cfg.bmin[2] = baking_aabb.position[2] + baking_aabb_offset.z;
-		 cfg.bmax[0] = cfg.bmin[0] + baking_aabb.size[0];
-		 cfg.bmax[1] = cfg.bmin[1] + baking_aabb.size[1];
-		 cfg.bmax[2] = cfg.bmin[2] + baking_aabb.size[2];
-	 }
- */
-
-#if 0
-#ifdef TOOLS_ENABLED
-	if (ep)
-		ep->step(TTR("Calculating grid size..."), 2);
-#endif
-#endif
-
-	rcCalcGridSize(cfg.bmin, cfg.bmax, cfg.cs, &cfg.width, &cfg.height);
-
-	// ~30000000 seems to be around sweetspot where Editor baking breaks
-	if ((cfg.width * cfg.height) > 30000000) {
-		WARN_PRINT("NavigationMesh baking process will likely fail."
-				   "\nSource geometry is suspiciously big for the current Cell Size and Cell Height in the NavMesh Resource bake settings."
-				   "\nIf baking does not fail, the resulting NavigationMesh will create serious pathfinding performance issues."
-				   "\nIt is advised to increase Cell Size and/or Cell Height in the NavMesh Resource bake settings or reduce the size / scale of the source geometry.");
-	}
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Creating heightfield..."), 3);
-	//#endif
-	r_bd.hf = rcAllocHeightfield();
-
-	ERR_FAIL_COND(!r_bd.hf);
-	ERR_FAIL_COND(!rcCreateHeightfield(&r_bd.ctx, *r_bd.hf, cfg.width, cfg.height, cfg.bmin, cfg.bmax, cfg.cs, cfg.ch));
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Marking walkable triangles..."), 4);
-	//#endif
-	{
-		Vector<unsigned char> tri_areas;
-		tri_areas.resize(ntris);
-
-		ERR_FAIL_COND(tri_areas.size() == 0);
-
-		memset(tri_areas.ptrw(), 0, ntris * sizeof(unsigned char));
-		rcMarkWalkableTriangles(&r_bd.ctx, cfg.walkableSlopeAngle, verts, nverts, tris, ntris, tri_areas.ptrw());
-
-		ERR_FAIL_COND(!rcRasterizeTriangles(&r_bd.ctx, verts, nverts, tris, tri_areas.ptr(), ntris, *r_bd.hf, cfg.walkableClimb));
-	}
-
-	if (p_params.get_param_enabled(NPBakeParams::PARAM_ENABLED_FILTER_LOW_HANGING_OBSTACLES)) {
-		rcFilterLowHangingWalkableObstacles(&r_bd.ctx, cfg.walkableClimb, *r_bd.hf);
-	}
-	if (p_params.get_param_enabled(NPBakeParams::PARAM_ENABLED_FILTER_LEDGE_SPANS)) {
-		rcFilterLedgeSpans(&r_bd.ctx, cfg.walkableHeight, cfg.walkableClimb, *r_bd.hf);
-	}
-	if (p_params.get_param_enabled(NPBakeParams::PARAM_ENABLED_FILTER_WALKABLE_LOW_HEIGHT_SPANS)) {
-		rcFilterWalkableLowHeightSpans(&r_bd.ctx, cfg.walkableHeight, *r_bd.hf);
-	}
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Constructing compact heightfield..."), 5);
-	//#endif
-
-	r_bd.chf = rcAllocCompactHeightfield();
-
-	ERR_FAIL_COND(!r_bd.chf);
-	ERR_FAIL_COND(!rcBuildCompactHeightfield(&r_bd.ctx, cfg.walkableHeight, cfg.walkableClimb, *r_bd.hf, *r_bd.chf));
-
-	rcFreeHeightField(r_bd.hf);
-	r_bd.hf = nullptr;
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Eroding walkable area..."), 6);
-	//#endif
-
-	ERR_FAIL_COND(!rcErodeWalkableArea(&r_bd.ctx, cfg.walkableRadius, *r_bd.chf));
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Partitioning..."), 7);
-	//#endif
-
-	if (p_params.get_sample_partition_type() == NPBakeParams::SAMPLE_PARTITION_WATERSHED) {
-		ERR_FAIL_COND(!rcBuildDistanceField(&r_bd.ctx, *r_bd.chf));
-		ERR_FAIL_COND(!rcBuildRegions(&r_bd.ctx, *r_bd.chf, 0, cfg.minRegionArea, cfg.mergeRegionArea));
-	} else if (p_params.get_sample_partition_type() == NPBakeParams::SAMPLE_PARTITION_MONOTONE) {
-		ERR_FAIL_COND(!rcBuildRegionsMonotone(&r_bd.ctx, *r_bd.chf, 0, cfg.minRegionArea, cfg.mergeRegionArea));
-	} else {
-		ERR_FAIL_COND(!rcBuildLayerRegions(&r_bd.ctx, *r_bd.chf, 0, cfg.minRegionArea));
-	}
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Creating contours..."), 8);
-	//#endif
-
-	r_bd.cset = rcAllocContourSet();
-
-	ERR_FAIL_COND(!r_bd.cset);
-	ERR_FAIL_COND(!rcBuildContours(&r_bd.ctx, *r_bd.chf, cfg.maxSimplificationError, cfg.maxEdgeLen, *r_bd.cset));
-
-	//#ifdef TOOLS_ENABLED
-	//	if (ep)
-	//		ep->step(TTR("Creating polymesh..."), 9);
-	//#endif
-
-	r_bd.poly_mesh = rcAllocPolyMesh();
-	ERR_FAIL_COND(!r_bd.poly_mesh);
-	ERR_FAIL_COND(!rcBuildPolyMesh(&r_bd.ctx, *r_bd.cset, cfg.maxVertsPerPoly, *r_bd.poly_mesh));
-
-	r_bd.detail_mesh = rcAllocPolyMeshDetail();
-	ERR_FAIL_COND(!r_bd.detail_mesh);
-	ERR_FAIL_COND(!rcBuildPolyMeshDetail(&r_bd.ctx, *r_bd.poly_mesh, *r_bd.chf, cfg.detailSampleDist, cfg.detailSampleMaxError, *r_bd.detail_mesh));
-
-	rcFreeCompactHeightfield(r_bd.chf);
-	r_bd.chf = nullptr;
-	rcFreeContourSet(r_bd.cset);
-	r_bd.cset = nullptr;
 }
 
 // Mostly copied from Resource::duplicate()
@@ -1335,171 +1149,6 @@ void NPMesh::_duplicate_bake_params(const NPBakeParams_Agent &p_params, NPBakePa
 			}
 		} else {
 			r_dest.set(E->get().name, p);
-		}
-	}
-}
-
-void NPMesh::_build_recast_ceiling_mesh(const NPBakeParams_Agent &p_params_agent,
-		const NPBakeParams_Mesh &p_params_mesh,
-		const NPBakeParams &p_params,
-		const Vector<float> &p_vertices,
-		const Vector<int> &p_indices,
-		BakedMeshData &r_res) {
-	rcBakeData bd;
-
-	// Calculate the bounds so we can flip the y axis.
-	const float *verts = p_vertices.ptr();
-	const int nverts = p_vertices.size() / 3;
-
-	float bmin[3], bmax[3];
-	rcCalcBounds(verts, nverts, bmin, bmax);
-
-	Vector<float> flipped_verts = p_vertices;
-	uint32_t num_verts = flipped_verts.size() / 3;
-
-	float min_y = bmin[1];
-	float y_range = bmax[1] - bmin[1];
-
-	for (uint32_t n = 0; n < num_verts; n++) {
-		uint32_t idx = (n * 3) + 1;
-
-		float y = flipped_verts[idx];
-
-		// Orientate around 0
-		y -= min_y;
-
-		// Flip
-		y = y_range - y;
-
-		flipped_verts.set(idx, y);
-	}
-
-	Vector<int> flipped_indices = p_indices;
-	uint32_t num_tris = flipped_indices.size() / 3;
-	for (uint32_t n = 0; n < num_tris; n++) {
-		int t = flipped_indices[n * 3];
-		flipped_indices.set(n * 3, flipped_indices[(n * 3) + 1]);
-		flipped_indices.set((n * 3) + 1, t);
-	}
-
-	// Change parameters specifically for ceiling baking.
-	NPBakeParams_Agent params_agent;
-	_duplicate_bake_params(p_params_agent, params_agent);
-
-	params_agent.set_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS, 0);
-	params_agent.set_param(NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE, 80);
-	//params.set_param(NPBakeParams::PARAM_AGENT_MAX_CLIMB, 10);
-
-	_prepare_recast_for_baking(params_agent, p_params_mesh, p_params, flipped_verts, flipped_indices, bd);
-
-	NP_MESH_LOG("CEILING");
-	_convert_detail_mesh_to_baked_mesh_data(bd.detail_mesh, r_res);
-
-	// NEW - don't ground the ceiling, because the radius is zero,
-	// it has verts close / OVER the edges of ceiling polys,
-	// which may extend off the side and miss the ceiling.
-	// We will have to use some other method to estimate ceiling height,
-	// or be conservative.
-	// _ground_detail_mesh(r_res.vertices, flipped_verts, flipped_indices);
-
-	// Flip the detail verts.
-	for (uint32_t n = 0; n < r_res.vertices.size(); n++) {
-		Vector3 &pt = r_res.vertices[n];
-
-		// Flip
-		pt.y = y_range - pt.y;
-
-		// Orientate around min
-		pt.y += min_y;
-	}
-
-	//_convert_detail_mesh(bd.detail_mesh, &detail_verts, r_res, flipped_verts, flipped_indices);
-	//_convert_detail_mesh_to_native_ceiling_mesh(bd.detail_mesh, detail_verts);
-
-	rcFreePolyMesh(bd.poly_mesh);
-	bd.poly_mesh = nullptr;
-	rcFreePolyMeshDetail(bd.detail_mesh);
-	bd.detail_mesh = nullptr;
-}
-
-void NPMesh::_build_recast_navigation_mesh(const NPBakeParams_Agent &p_params_agent,
-		const NPBakeParams_Mesh &p_params_mesh,
-		const NPBakeParams &p_params,
-#ifdef TOOLS_ENABLED
-		EditorProgress *ep,
-#endif
-		const Vector<float> &p_vertices,
-		const Vector<int> &p_indices,
-		BakedMeshData &r_res) {
-
-	rcBakeData bd;
-
-#ifdef TOOLS_ENABLED
-	if (ep)
-		ep->step(TTR("Setting up Configuration..."), 1);
-#endif
-
-	_prepare_recast_for_baking(p_params_agent, p_params_mesh, p_params, p_vertices, p_indices, bd);
-
-#ifdef TOOLS_ENABLED
-	if (ep)
-		ep->step(TTR("Converting to native navigation mesh..."), 10);
-#endif
-
-	NP_MESH_LOG("FLOOR");
-
-	_convert_detail_mesh_to_baked_mesh_data(bd.detail_mesh, r_res);
-	_ground_detail_mesh(r_res.vertices, p_vertices, p_indices);
-
-	//_convert_detail_mesh(bd.detail_mesh, nullptr, r_res, p_vertices, p_indices);
-	//_convert_detail_mesh_to_native_navigation_mesh(bd.detail_mesh);
-
-	rcFreePolyMesh(bd.poly_mesh);
-	bd.poly_mesh = nullptr;
-	rcFreePolyMeshDetail(bd.detail_mesh);
-	bd.detail_mesh = nullptr;
-}
-
-void NPMesh::_ground_detail_mesh(LocalVector<Vector3> &r_detail_verts, const Vector<float> &p_geom_vertices, const Vector<int> &p_geom_indices) {
-	ERR_FAIL_COND(data.bake_params_agent.is_null());
-
-	// First build a ray caster
-	NPRayCaster rayc;
-	rayc.create(p_geom_vertices, p_geom_indices);
-
-	float radius = data.bake_params_agent->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
-
-	for (uint32_t n = 0; n < r_detail_verts.size(); n++) {
-		Vector3 &pt = r_detail_verts[n];
-		pt.y = rayc.raycast(pt, radius);
-	}
-}
-
-void NPMesh::_convert_detail_mesh_to_baked_mesh_data(const rcPolyMeshDetail *p_detail_mesh, BakedMeshData &r_res) {
-	r_res.vertices.resize(p_detail_mesh->nverts);
-
-	for (int i = 0; i < p_detail_mesh->nverts; i++) {
-		const float *v = &p_detail_mesh->verts[i * 3];
-		r_res.vertices[i] = Vector3(v[0], v[1], v[2]);
-	}
-
-	for (int i = 0; i < p_detail_mesh->nmeshes; i++) {
-		const unsigned int *m = &p_detail_mesh->meshes[i * 4];
-		const unsigned int bverts = m[0];
-		const unsigned int btris = m[2];
-		const unsigned int ntris = m[3];
-		const unsigned char *tris = &p_detail_mesh->tris[btris * 4];
-		for (unsigned int j = 0; j < ntris; j++) {
-			// All polys from recast for now are triangles.
-			BakedMeshData::Poly poly;
-			poly.first_index = r_res.indices.size();
-			poly.num_indices = 3;
-			r_res.polys.push_back(poly);
-
-			// Polygon order in recast is opposite than godot's
-			r_res.indices.push_back(bverts + tris[j * 4 + 0]);
-			r_res.indices.push_back(bverts + tris[j * 4 + 2]);
-			r_res.indices.push_back(bverts + tris[j * 4 + 1]);
 		}
 	}
 }
@@ -1588,6 +1237,18 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 	NP_DEV_ASSERT(mesh);
 
 	loader.bake_mesh(source_floor, source_ceiling, *mesh);
+
+	// Load the jump polys.
+	//	for (u32 n=0; n<p_navmesh.edges.size(); n++)
+	//	{
+	//		const BakedMeshData::Edge &edge = p_navmesh.edges[n];
+	//		if (edge.num_drop_polys)
+	//		{
+	//			NP_DEV_ASSERT(mesh->_walls[n].jump_info_id != UINT32_MAX);
+	//			Mesh::InternalJumpInfo &dest_jump_info = mesh->jump_data.internal_jump_info[r_mesh._walls[w].jump_info_id];
+
+	//		}
+	//	}
 
 	return true;
 }

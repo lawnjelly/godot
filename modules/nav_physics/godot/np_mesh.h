@@ -176,35 +176,7 @@ private:
 		}
 	};
 
-	void _prepare_recast_for_baking(const NPBakeParams_Agent &p_params_agent,
-			const NPBakeParams_Mesh &p_params_mesh,
-			const NPBakeParams &p_params,
-			const Vector<float> &p_vertices,
-			const Vector<int> &p_indices,
-			rcBakeData &r_bd);
-
-	void _build_recast_navigation_mesh(const NPBakeParams_Agent &p_params_agent,
-			const NPBakeParams_Mesh &p_params_mesh,
-			const NPBakeParams &p_params,
-#ifdef TOOLS_ENABLED
-			EditorProgress *ep,
-#endif
-			const Vector<float> &p_vertices,
-			const Vector<int> &p_indices,
-			BakedMeshData &r_res);
-
-	void _build_recast_ceiling_mesh(const NPBakeParams_Agent &p_params_agent,
-			const NPBakeParams_Mesh &p_params_mesh,
-			const NPBakeParams &p_params,
-			const Vector<float> &p_vertices,
-			const Vector<int> &p_indices,
-			BakedMeshData &r_res);
-
 	void _duplicate_bake_params(const NPBakeParams_Agent &p_params, NPBakeParams_Agent &r_dest) const;
-
-	void _ground_detail_mesh(LocalVector<Vector3> &r_detail_verts, const Vector<float> &p_geom_vertices, const Vector<int> &p_geom_indices);
-
-	void _convert_detail_mesh_to_baked_mesh_data(const rcPolyMeshDetail *p_detail_mesh, BakedMeshData &r_res);
 
 	bool bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ceiling);
 

@@ -1744,6 +1744,7 @@ void Loader::extend_mesh(Mesh &r_mesh) {
 	if (!_is_editor) {
 		r_mesh.floor.poly_finder.build(r_mesh, false);
 		JumpFinder finder;
+		finder.prereserve_jump_info(r_mesh);
 		finder.find_jumps(r_mesh);
 	}
 }
