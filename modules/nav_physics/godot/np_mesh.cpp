@@ -1,5 +1,5 @@
 #include "np_mesh.h"
-#include "thirdparty/navphysics/navphysics_baker.h"
+#include "thirdparty/navphysics/baker/navphysics_baker.h"
 #include "thirdparty/navphysics/navphysics_defines.h"
 #include "thirdparty/navphysics/navphysics_loader.h"
 #include "thirdparty/navphysics/navphysics_log.h"

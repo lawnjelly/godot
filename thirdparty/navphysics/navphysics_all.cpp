@@ -6,6 +6,9 @@
 #pragma clang diagnostic ignored "-Wmissing-braces"
 
 //#include "navphysics_bsp.cpp"
+#include "baker/navphysics_baker.cpp"
+#include "baker/navphysics_mesh_builder.cpp"
+#include "baker/navphysics_post_process.cpp"
 #include "navphysics_agent.cpp"
 #include "navphysics_error.cpp"
 #include "navphysics_extender.cpp"
@@ -30,8 +33,6 @@
 #include "navphysics_simplifier.cpp"
 #include "navphysics_string.cpp"
 #include "navphysics_structs.cpp"
-#include "navphysics_post_process.cpp"
-#include "navphysics_baker.cpp"
 #include "navphysics_transform.cpp"
 #include "navphysics_zone_planner.cpp"
 

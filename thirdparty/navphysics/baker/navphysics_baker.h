@@ -3,13 +3,15 @@
 
 #pragma once
 
-#include "navphysics_defines.h"
-#include "navphysics_plane.h"
-#include "navphysics_pointf.h"
-#include "navphysics_pointi.h"
-#include "navphysics_rect.h"
-#include "navphysics_span.h"
-#include "navphysics_vector.h"
+#include "../navphysics_defines.h"
+#include "../navphysics_plane.h"
+#include "../navphysics_pointf.h"
+#include "../navphysics_pointi.h"
+#include "../navphysics_rect.h"
+#include "../navphysics_span.h"
+#include "../navphysics_vector.h"
+
+#include <unordered_map>
 
 namespace NavPhysics {
 
