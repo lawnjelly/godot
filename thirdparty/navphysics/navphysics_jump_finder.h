@@ -36,6 +36,7 @@ class JumpFinder {
 
 public:
 	void find_jumps(Mesh &r_mesh);
+	void prereserve_jump_info(Mesh &r_mesh);
 };
 
 } //namespace NavPhysics
