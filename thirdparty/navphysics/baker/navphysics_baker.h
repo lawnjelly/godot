@@ -33,12 +33,12 @@ public:
 		EDGE_JUMP_UP = 1 << 1,
 		EDGE_JUMP_ACCEPT = 1 << 2, // Landing edge for downward jumps.
 	};
-	
+
 	enum TriFlags : u8 {
 		TRI_NONE = 0,
 		TRI_DOUBLE_SIDED = 1 << 0,
-	};	
-	
+	};
+
 	struct NavPoly {
 		u32 first_index = 0;
 		u32 num_indices = 0;
@@ -97,6 +97,19 @@ public:
 		bool erode_ledges = false;
 	};
 
+	struct ContourVert {
+		i32 x = 0; // Core tile X in [0 .. 128 * voxel_size_units]
+		i32 y = 0; // Quantized integer height
+		i32 z = 0; // Core tile Z in [0 .. 128 * voxel_size_units]
+		u16 neighbor_reg = 0; // Neighbor region_id across this edge (0 = solid wall / outer tile border)
+		u8 edge_flags = 0; // EdgeFlags for incoming segment (prev -> this)
+	};
+
+	struct RegionContour {
+		u16 region_id = 0;
+		Vector<ContourVert> verts;
+	};
+
 private:
 	struct IntParameters {
 		i32 voxel_size_units = 1;
@@ -131,19 +144,6 @@ private:
 					(static_cast<size_t>(k.y) * 19349663u) ^
 					(static_cast<size_t>(k.z) * 83492791u);
 		}
-	};
-
-	struct ContourVert {
-		i32 x = 0; // Core tile X in [0 .. 128 * voxel_size_units]
-		i32 y = 0; // Quantized integer height
-		i32 z = 0; // Core tile Z in [0 .. 128 * voxel_size_units]
-		u16 neighbor_reg = 0; // Neighbor region_id across this edge (0 = solid wall / outer tile border)
-		u8 edge_flags = 0; // EdgeFlags for incoming segment (prev -> this)
-	};
-
-	struct RegionContour {
-		u16 region_id = 0;
-		Vector<ContourVert> verts;
 	};
 
 	struct ErodeNode {
@@ -275,27 +275,8 @@ private:
 	void _erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units, i32 wall_eps_units, bool is_ceiling);
 	bool _is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const;
 	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down);
-	void _simplify_contour(RegionContour &contour, i32 max_error_units, i32 max_y_deviation_units, i32 max_edge_len_units);
-	void _point_segment_error_xz_y(const ContourVert &p, const ContourVert &a, const ContourVert &b,
-			u64 max_err_sq, u64 max_y_dev, bool &r_exceeds, u64 &r_xz_dist_sq_q12, u64 &r_y_err_q6) const;
 
 	// Triangulation, polygon merging, and welding member helpers
-	bool _tri_quality_xz(const IPoint3 &a, const IPoint3 &b, const IPoint3 &c, i64 sign,
-			i64 &r_area2, u64 &r_wlen1_sq, u64 &r_wlen2_sq) const;
-	bool _point_in_tri_xz(const IPoint3 &p, const IPoint3 &a, const IPoint3 &b, const IPoint3 &c, i64 sign) const;
-	void _triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_tris) const;
-	void _flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri> &tris, i32 max_y_deviation_units) const;
-	bool _is_poly_convex_xz(const Vector<u32> &poly, const Vector<IPoint3> &verts) const;
-	bool _is_poly_coplanar(const Vector<u32> &poly, const Vector<IPoint3> &verts, i32 max_y_deviation_units) const;
-	void _merge_tris_to_convex_polys(const Vector<IPoint3> &verts, const Vector<Tri> &tris,
-			u32 max_verts_per_poly, i32 max_y_deviation_units,
-			Vector<Vector<u32>> &out_polys) const;
-	u32 _get_or_add_welded_vertex(NavMeshData &mesh, std::unordered_map<WeldKey, u32, WeldKeyHash> &weld_map,
-			const IPoint3 &pt) const;
-	void _build_tile_polygons(NavMeshData &out_mesh,
-			std::unordered_map<WeldKey, u32, WeldKeyHash> &weld_map,
-			i32 tile_core_origin_x, i32 tile_core_origin_z,
-			u32 max_verts_per_poly, i32 max_y_deviation_units) const;
 	void _merge_small_regions(u32 min_region_area);
 
 public:
