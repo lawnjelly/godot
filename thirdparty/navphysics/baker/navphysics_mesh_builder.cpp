@@ -604,7 +604,7 @@ bool MeshBuilder::_is_poly_convex_xz(const Vector<u32> &poly, const Vector<IPoin
 	i64 area2 = 0;
 	for (u32 i = 0; i < n; ++i) {
 		const IPoint3 &a = verts[poly[i]];
-		const IPoint3 &b = verts[(i + 1) % n];
+		const IPoint3 &b = verts[poly[(i + 1) % n]];
 		area2 += static_cast<i64>(a.x) * b.z - static_cast<i64>(b.x) * a.z;
 	}
 	if (area2 == 0) {
