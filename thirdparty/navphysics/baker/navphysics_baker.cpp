@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "navphysics_baker.h"
+#include "navphysics_drop_links.h"
 #include "navphysics_mesh_builder.h"
 #include "navphysics_post_process.h"
 #include <cmath>
@@ -169,81 +170,9 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 	}
 }
 
-bool Baker::_is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const {
-	constexpr u32 grid_dim = 192;
-	constexpr int CW_TO_CON[4] = { 0, 3, 1, 2 };
-	constexpr int CW_DX[4] = { -1, 0, 1, 0 };
-	constexpr int CW_DZ[4] = { 0, 1, 0, -1 };
-
-	const int con_dir = CW_TO_CON[p_cw_dir];
-	const int step_dx = CW_DX[p_cw_dir];
-	const int step_dz = CW_DZ[p_cw_dir];
-
-	u32 edge_idx = p_span_idx;
-	int ex = static_cast<int>(p_x);
-	int ez = static_cast<int>(p_z);
-
-	if (parameters.erode_ledges) {
-		const u32 max_steps = static_cast<u32>((int_params_floor.agent_radius_units + int_params_floor.voxel_size_units - 1) / int_params_floor.voxel_size_units) + 2;
-		u32 steps = 0;
-		while (open_spans[edge_idx].con[con_dir] != UINT32_MAX && steps < max_steps) {
-			const u32 next_idx = open_spans[edge_idx].con[con_dir];
-			if (!open_spans[next_idx].eroded) {
-				return false;
-			}
-			edge_idx = next_idx;
-			ex += step_dx;
-			ez += step_dz;
-			steps++;
-		}
-	}
-
-	const OpenSpan &edge_span = open_spans[edge_idx];
-	if (edge_span.con[con_dir] != UINT32_MAX) {
-		return false;
-	}
-
-	const int nx = ex + step_dx;
-	const int nz = ez + step_dz;
-	if (nx < 0 || nx >= static_cast<int>(grid_dim) ||
-			nz < 0 || nz >= static_cast<int>(grid_dim)) {
-		return false;
-	}
-
-	// 1. Reject if a wall or overhang blocks the agent's body at the edge.
-	const Line &nl = voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
-	const i64 body_min = static_cast<i64>(edge_span.y) + int_params_floor.wall_eps_units;
-	const i64 body_max = static_cast<i64>(edge_span.y) + int_params_floor.agent_height_units;
-	for (u32 k = 0; k < nl.spans.size(); ++k) {
-		const LSpan &ns = nl.spans[k];
-		if (static_cast<i64>(ns.y_max) > body_min && static_cast<i64>(ns.y_min) < body_max) {
-			return false;
-		}
-	}
-
-	// 2. Require a walkable landing surface below (check 1..2 voxels out to handle sloped box sides).
-	for (int probe = 1; probe <= 2; ++probe) {
-		const int px = ex + step_dx * probe;
-		const int pz = ez + step_dz * probe;
-		if (px < 0 || px >= static_cast<int>(grid_dim) ||
-				pz < 0 || pz >= static_cast<int>(grid_dim)) {
-			break;
-		}
-		const OpenCell &pcell = open_cells[static_cast<u32>(pz) * grid_dim + static_cast<u32>(px)];
-		for (u32 j = 0; j < pcell.count; ++j) {
-			const OpenSpan &landing = open_spans[pcell.index + j];
-			const i64 drop = static_cast<i64>(edge_span.y) - landing.y;
-			if (drop > int_params_floor.max_climb_units &&
-					(int_params_floor.max_drop_height_units <= 0 || drop <= int_params_floor.max_drop_height_units)) {
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
-void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down) {
+void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down,
+		i32 p_tile_origin_x, i32 p_tile_origin_z,
+		i32 p_min_jump_dy, Vector<DropProbe> *r_drop_probes) {
 	const u32 grid_dim = 192;
 	constexpr u32 CORE_MIN = 32;
 	constexpr u32 CORE_MAX = 160;
@@ -334,8 +263,12 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 						v.neighbor_reg = n_reg;
 
 						v.edge_flags = 0;
-						if (p_mark_jump_down && n_reg == 0 && _is_jump_down_edge(curr_idx, curr_x, curr_z, cw_dir)) {
+						if (p_mark_jump_down && n_reg == 0 && DropLinks::is_jump_down_edge(*this, curr_idx, curr_x, curr_z, cw_dir)) {
 							v.edge_flags |= EDGE_JUMP_DOWN;
+							if (r_drop_probes != nullptr) {
+								DropLinks::collect_edge_probes(*this, curr_idx, curr_x, curr_z, cw_dir,
+										p_tile_origin_x, p_tile_origin_z, p_min_jump_dy, *r_drop_probes);
+							}
 						}
 
 						contour.verts.push_back(v);
@@ -1178,6 +1111,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	MeshBuilder::WeldMap weld_map_ceiling;
 	MeshBuilder mesh_builder;
 
+	const i32 post_fallback_y_dev = to_units_pos(static_cast<freal>(0.05), 1);
+	const i32 min_jump_dy = MAX(post_fallback_y_dev, int_params_floor.max_climb_units / 2);
+	Vector<DropProbe> drop_probes;
+
 	// 6. Bake tiles.
 	for (i32 y = 0; y < data.tile_dims.y; y++) {
 		for (i32 x = 0; x < data.tile_dims.x; x++) {
@@ -1196,7 +1133,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				_build_regions_monotone();
 				_merge_small_regions(16);
 
-				_trace_region_contours(contours, !is_ceiling);
+				_trace_region_contours(contours, !is_ceiling,
+						tile.rect.position.x, tile.rect.position.y,
+						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
+
 				for (u32 i = 0; i < contours.size(); ++i) {
 					mesh_builder.simplify_contour(contours[i],
 							data.tile_width_units,
@@ -1223,7 +1163,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const u32 post_min_sin_sq_q30 = Math::sin_to_sq_q30(static_cast<freal>(1e-3));
 	const i32 post_min_edge_len = to_units_pos(static_cast<freal>(1e-3), 1);
 	const i32 post_min_altitude = to_units_pos(static_cast<freal>(1e-3), 1);
-	const i32 post_fallback_y_dev = to_units_pos(static_cast<freal>(0.05), 1);
 	const i32 post_min_collapse_len = to_units_pos(static_cast<freal>(0.01), 1);
 
 	const u64 min_newell_len_units = static_cast<u64>(MAX(1LL, static_cast<i64>(std::llround(0.01 * q_scale * q_scale))));
@@ -1281,6 +1220,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 #ifdef NP_DEV_ENABLED
 			PostProcess::validate_mesh(mesh, "after_jump_up", true, post_min_edge_len, post_min_altitude, post_min_sin_sq_q30);
 #endif
+		}
+
+		if (!is_ceiling) {
+			DropLinks::resolve_drop_polys(*this, drop_probes, min_jump_dy, mesh);
 		}
 	}
 

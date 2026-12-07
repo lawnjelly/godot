@@ -20,6 +20,8 @@ namespace NavPhysics {
 // tracing and simplifying contours, and triangulating via ear-clipping.
 
 class Baker {
+	friend class DropLinks;
+	
 	static constexpr u32 WIDTH_VOXELS = 192;
 	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
 	static constexpr i32 ERODE_UNIT = 1000;
@@ -49,10 +51,19 @@ public:
 		u8 edge_flags = 0; // EdgeFlags for outgoing edge (this -> next)
 	};
 
+	struct DropEdge {
+		u32 poly_vert_idx = 0; // Index into NavMeshData::poly_verts (sorted ascending)
+		u32 poly_idx = 0; // Owning NavPoly index
+		u32 first_drop_poly = 0; // Starting index into NavMeshData::drop_polys
+		u16 num_drop_polys = 0; // Number of entries in NavMeshData::drop_polys
+	};
+
 	struct NavMeshData {
 		Vector<IPoint3> vertices;
 		Vector<NavPolyVert> poly_verts;
 		Vector<NavPoly> polys;
+		Vector<DropEdge> drop_edges;
+		Vector<u32> drop_polys;
 
 		// World bounds & uniform quantization metadata (IPoint3 <-> world FPoint3).
 		AABB world_aabb;
@@ -60,6 +71,23 @@ public:
 		i32 quantize_half_range = 0;
 		f64 quantize_scale = 1.0;
 		f64 quantize_inv_scale = 1.0;
+
+		const DropEdge *find_drop_edge(u32 p_poly_vert_idx) const {
+			u32 lo = 0;
+			u32 hi = drop_edges.size();
+			while (lo < hi) {
+				const u32 mid = lo + ((hi - lo) >> 1);
+				const u32 key = drop_edges[mid].poly_vert_idx;
+				if (key < p_poly_vert_idx) {
+					lo = mid + 1;
+				} else if (key > p_poly_vert_idx) {
+					hi = mid;
+				} else {
+					return &drop_edges[mid];
+				}
+			}
+			return nullptr;
+		}
 
 		FPoint3 to_world(const IPoint3 &p_pt) const {
 			return FPoint3(
@@ -72,6 +100,8 @@ public:
 			vertices.clear();
 			poly_verts.clear();
 			polys.clear();
+			drop_edges.clear();
+			drop_polys.clear();
 			world_aabb.zero();
 			quantize_bits = 19;
 			quantize_half_range = 0;
@@ -111,6 +141,14 @@ public:
 	};
 
 private:
+
+	struct DropProbe {
+		IPoint3 edge_pos;
+		i8 out_dx = 0;
+		i8 out_dz = 0;
+		IPoint3 land_pos;
+	};
+
 	struct IntParameters {
 		i32 voxel_size_units = 1;
 		i32 agent_radius_units = 0;
@@ -273,8 +311,9 @@ private:
 	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units);
 	void _build_regions_monotone();
 	void _erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units, i32 wall_eps_units, bool is_ceiling);
-	bool _is_jump_down_edge(u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) const;
-	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down);
+	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down,
+			i32 p_tile_origin_x = 0, i32 p_tile_origin_z = 0,
+			i32 p_min_jump_dy = 0, Vector<DropProbe> *r_drop_probes = nullptr);
 
 	// Triangulation, polygon merging, and welding member helpers
 	void _merge_small_regions(u32 min_region_area);
