@@ -1155,7 +1155,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	const InternalJumpInfo &info = jump_data.internal_jump_info[source_wall.jump_info_id];
 
 	// Quick reject (maybe these can be removed as a pre-calculation?).
-	if (!info.num_jump_polys && !info.num_jump_walls) {
+	if (!info.num_drop_polys && !info.num_jump_walls) {
 		return JumpWithinMeshResult::FAILED;
 	}
 
@@ -1236,8 +1236,8 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		i32 highest_poly_height = INT32_MIN;
 		u32 best_jump_poly = UINT32_MAX;
 
-		for (u32 n = 0; n < info.num_jump_polys; n++) {
-			u32 poly_id = jump_data.jump_poly_ids[info.first_jump_poly + n];
+		for (u32 n = 0; n < info.num_drop_polys; n++) {
+			u32 poly_id = drop_data.polys[info.first_drop_poly + n];
 			if (poly_contains_point(poly_id, p_from)) {
 				i32 poly_height = find_height_on_poly_plane(poly_id, p_from);
 

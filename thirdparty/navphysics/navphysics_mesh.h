@@ -197,8 +197,8 @@ private:
 	struct InternalJumpInfo {
 		u32 first_jump_wall = 0;
 		u32 num_jump_walls = 0;
-		u32 first_jump_poly = 0;
-		u32 num_jump_polys = 0;
+		u32 first_drop_poly = 0;
+		u32 num_drop_polys = 0;
 	};
 
 	struct InternalJumpUp {
@@ -207,13 +207,13 @@ private:
 	};
 
 	struct JumpData {
-		TVector<u32> jump_wall_ids;
-		TVector<u32> jump_poly_ids;
-		TVector<InternalJumpInfo> internal_jump_info;
+		Vector<u32> jump_wall_ids;
+		//TVector<u32> jump_poly_ids;
+		Vector<InternalJumpInfo> internal_jump_info;
 		Vector<InternalJumpUp> internal_jump_ups;
 		void clear() {
 			jump_wall_ids.clear();
-			jump_poly_ids.clear();
+			//jump_poly_ids.clear();
 			internal_jump_info.clear();
 			internal_jump_ups.clear();
 		}

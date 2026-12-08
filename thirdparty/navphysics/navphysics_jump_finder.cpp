@@ -4,9 +4,23 @@
 #include "navphysics_jump_finder.h"
 #include "navphysics_mesh_funcs.h"
 
-#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
+//#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 
 namespace NavPhysics {
+
+
+Mesh::InternalJumpInfo &JumpFinder::get_or_create_internal_jump_info(Mesh &r_mesh, u32 p_wall_id) const
+{
+	Wall &wall = r_mesh._walls[p_wall_id];
+	
+	if (wall.jump_info_id == UINT32_MAX)
+	{
+		wall.jump_info_id = r_mesh.jump_data.internal_jump_info.size();
+		r_mesh.jump_data.internal_jump_info.request();
+	}
+	
+	return r_mesh.jump_data.internal_jump_info[wall.jump_info_id];
+}
 
 void JumpFinder::prereserve_jump_info(Mesh &r_mesh)
 {
@@ -23,6 +37,8 @@ void JumpFinder::prereserve_jump_info(Mesh &r_mesh)
 void JumpFinder::find_jumps(Mesh &r_mesh) {
 	r_mesh.jump_data.clear();
 	data.clear();
+	
+	//prereserve_jump_info(r_mesh);
 
 	for (u32 w = 0; w < r_mesh.get_num_walls(); w++) {
 		r_mesh._walls[w].jump_info_id = UINT32_MAX;
@@ -43,15 +59,7 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 		u32 jump_info_id = data.wall_jump_info[w];
 		if (jump_info_id != UINT32_MAX) {
 			const JumpInfo &source_jump_info = data.jump_infos[jump_info_id];
-			
-			
-#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
-			r_mesh._walls[w].jump_info_id = r_mesh.jump_data.internal_jump_info.size();
-			Mesh::InternalJumpInfo &dest_jump_info = r_mesh.jump_data.internal_jump_info.request();
-#else
-			NP_DEV_ASSERT(r_mesh._walls[w].jump_info_id != UINT32_MAX);
-			Mesh::InternalJumpInfo &dest_jump_info = r_mesh.jump_data.internal_jump_info[r_mesh._walls[w].jump_info_id];
-#endif
+			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, w);
 
 			dest_jump_info.first_jump_wall = r_mesh.jump_data.jump_wall_ids.size();
 			dest_jump_info.num_jump_walls = source_jump_info.to_wall_id.size();
@@ -74,6 +82,15 @@ void JumpFinder::find_jumps(Mesh &r_mesh) {
 	}
 
 	find_jump_ups(r_mesh);
+	
+	// Drop polys.
+	for (u32 n=0; n<r_mesh.drop_data.edges.size(); n++)
+	{
+		const CompactMesh::DropEdge &de = r_mesh.drop_data.edges[n];
+		Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
+		dest_jump_info.first_drop_poly = de.first_drop_poly;
+		dest_jump_info.num_drop_polys = de.num_drop_polys;
+	}
 }
 
 bool JumpFinder::jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, const IPoint2 &p_c, const IPoint2 &p_d, freal p_range) const {
@@ -84,6 +101,7 @@ bool JumpFinder::jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, 
 	return dist <= p_range;
 }
 
+#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 	// If the wall from doesn't yet have a jump_info, create one.
 	if (data.wall_jump_info[p_wall_id_from] == UINT32_MAX) {
@@ -103,6 +121,69 @@ void JumpFinder::add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to) {
 #endif
 	}
 }
+
+// Returns true if we can jump directly down to this poly, and it was registered.
+bool JumpFinder::find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
+	const Wall &wall = r_mesh.get_wall(p_wall_id);
+	
+		   // Don't check a wall against the poly it is coming from.
+	if (wall.poly_id == p_poly_id) {
+		return false;
+	}
+	
+		   // Basically we need a line segment poly test.
+		   // We can test whether either of the wall points are inside the poly.
+		   // If not we should still intersect the wall with each poly wall, if there is a hit,
+		   // then we add the poly to the jump list.
+	IPoint3 a, b;
+	r_mesh.get_wall_verts3(p_wall_id, a, b);
+	IPoint2 a2 = a.xz();
+	IPoint2 b2 = b.xz();
+	
+		   // If the points of the wall are BELOW the poly AABB, reject, as poly jumps are for jumping down only.
+	const IRect3 &poly_bound = r_mesh.get_poly_bound(p_poly_id);
+	i32 poly_bound_top = poly_bound.position.y + poly_bound.size.y;
+	if (a.y <= poly_bound_top || b.y <= poly_bound_top) {
+		return false;
+	}
+	
+		   // Don't consider any polys which are linked to the wall by one of the two wall verts.
+	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_a)) {
+		return false;
+	}
+	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_b)) {
+		return false;
+	}
+	
+	bool within = false;
+	
+	within = r_mesh.poly_contains_point(p_poly_id, a.xz()) || r_mesh.poly_contains_point(p_poly_id, b.xz());
+	
+	if (!within) {
+		const Poly &poly = r_mesh.get_poly(p_poly_id);
+		
+		for (u32 w = 0; w < poly.num_inds; w++) {
+			u32 poly_wall_id = poly.first_ind + w;
+			IPoint2 pt_hit;
+			if (r_mesh.wall_segments_find_intersect(poly_wall_id, a2, b2, pt_hit)) {
+				within = true;
+				break;
+			}
+		}
+	}
+	
+	if (within) {
+#ifdef NP_DEBUG_JUMPFINDER
+		// log(String("Wall ") + a + " to " + b + " is within");
+		// r_mesh.debug_poly(p_poly_id);
+#endif
+		add_poly_jump(p_wall_id, p_poly_id);
+	}
+	
+	return within;
+}
+
+#endif
 
 void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_to) {
 	// First ensure that both polys are marked for internal connection.
@@ -129,9 +210,7 @@ void JumpFinder::add_wall_jump(Mesh &r_mesh, u32 p_wall_id_from, u32 p_wall_id_t
 	JumpInfo &jump_info = data.jump_infos[jump_info_id];
 
 	// Add the jump TO if it isn't already present.
-	if (jump_info.to_wall_id.find(p_wall_id_to) == -1) {
-		jump_info.to_wall_id.push_back(p_wall_id_to);
-	}
+	jump_info.to_wall_id.check_and_push_back(p_wall_id_to);
 }
 
 void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
@@ -203,9 +282,12 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 			// * across a gap to an edge
 
 			// Look for polys we can jump DOWN to.
+#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 			if (is_internal && find_polys_to_jump_down_to(r_mesh, p_wall_id, poly_id)) {
 				// Done, we can jump down directly to the poly, no need to check walls individually.
 			} else {
+#endif
+			if (is_internal) {
 				const Poly &poly = r_mesh.get_poly(poly_id);
 
 				for (u32 w = 0; w < poly.num_inds; w++) {
@@ -312,6 +394,9 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 #endif
 }
 
+
+
+
 void JumpFinder::find_jump_ups(Mesh &r_mesh) {
 	// First blank out all the jump ups for each polys.
 	for (u32 n = 0; n < r_mesh.get_num_polys(); n++) {
@@ -384,65 +469,5 @@ void JumpFinder::find_jump_ups(Mesh &r_mesh) {
 	} // for n
 }
 
-// Returns true if we can jump directly down to this poly, and it was registered.
-bool JumpFinder::find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id) {
-	const Wall &wall = r_mesh.get_wall(p_wall_id);
-
-	// Don't check a wall against the poly it is coming from.
-	if (wall.poly_id == p_poly_id) {
-		return false;
-	}
-
-	// Basically we need a line segment poly test.
-	// We can test whether either of the wall points are inside the poly.
-	// If not we should still intersect the wall with each poly wall, if there is a hit,
-	// then we add the poly to the jump list.
-	IPoint3 a, b;
-	r_mesh.get_wall_verts3(p_wall_id, a, b);
-	IPoint2 a2 = a.xz();
-	IPoint2 b2 = b.xz();
-
-	// If the points of the wall are BELOW the poly AABB, reject, as poly jumps are for jumping down only.
-	const IRect3 &poly_bound = r_mesh.get_poly_bound(p_poly_id);
-	i32 poly_bound_top = poly_bound.position.y + poly_bound.size.y;
-	if (a.y <= poly_bound_top || b.y <= poly_bound_top) {
-		return false;
-	}
-
-	// Don't consider any polys which are linked to the wall by one of the two wall verts.
-	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_a)) {
-		return false;
-	}
-	if (r_mesh.poly_contains_vert(p_poly_id, wall.vert_b)) {
-		return false;
-	}
-
-	bool within = false;
-
-	within = r_mesh.poly_contains_point(p_poly_id, a.xz()) || r_mesh.poly_contains_point(p_poly_id, b.xz());
-
-	if (!within) {
-		const Poly &poly = r_mesh.get_poly(p_poly_id);
-
-		for (u32 w = 0; w < poly.num_inds; w++) {
-			u32 poly_wall_id = poly.first_ind + w;
-			IPoint2 pt_hit;
-			if (r_mesh.wall_segments_find_intersect(poly_wall_id, a2, b2, pt_hit)) {
-				within = true;
-				break;
-			}
-		}
-	}
-
-	if (within) {
-#ifdef NP_DEBUG_JUMPFINDER
-		// log(String("Wall ") + a + " to " + b + " is within");
-		// r_mesh.debug_poly(p_poly_id);
-#endif
-		add_poly_jump(p_wall_id, p_poly_id);
-	}
-
-	return within;
-}
 
 } //namespace NavPhysics
