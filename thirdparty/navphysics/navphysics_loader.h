@@ -84,6 +84,9 @@ public:
 
 		SubMesh floor;
 		SubMesh ceiling;
+		
+		Span<CompactMesh::DropEdge> drop_edges;
+		Span<u32> drop_polys;
 
 		// Num indices will be twice the number of connecting walls.
 		struct ConnectionList {

@@ -4,7 +4,7 @@
 #include "navphysics_jump_finder.h"
 #include "navphysics_mesh_funcs.h"
 
-//#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
+#define JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
 
 namespace NavPhysics {
 

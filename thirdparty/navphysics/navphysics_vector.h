@@ -44,7 +44,14 @@ public:
 	const T *ptr() const {
 		return data;
 	}
-
+	
+	Span<T> span() const _NP_LIFETIME_BOUND_ {
+		// Ensure span is unsigned.
+		// NOOP for default LocalVector, but converts any LocalVectors with signed U.
+		using UnsignedType = std::make_unsigned_t<U>;
+		return Span<T>(data, static_cast<UnsignedType>(count));
+	}
+	
 	bool check_and_push_back(T p_elem) {
 		if (find(p_elem) == -1) {
 			push_back(p_elem);
@@ -347,7 +354,14 @@ public:
 			data[i] = p_from.data[i];
 		}
 	}
-
+	
+	explicit Vector(const Span<T> &p_from) {
+		resize(p_from.size());
+		for (U i = 0; i < p_from.size(); i++) {
+			data[i] = p_from[i];
+		}
+	}
+	
 	Vector(Vector &&p_from) {
 		data = p_from.data;
 		count = p_from.count;

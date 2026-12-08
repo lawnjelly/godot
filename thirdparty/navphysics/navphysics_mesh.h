@@ -45,37 +45,34 @@ struct CompactMesh {
 	Span<u32> drop_polys;
 };
 
-struct CompactMeshData
-{
+struct CompactMeshData {
 	CompactMesh::Params params;
-	
+
 	struct Data {
 		Vector<FPoint3> verts;
 		Vector<u32> indices;
 		Vector<u32> poly_num_indices;
 		Vector<u8> edge_flags;
-		
-		void to_compact_mesh(CompactMesh::Data &r_data) const
-		{
-			r_data.verts = Span(verts.ptr(), verts.size());
-			r_data.indices = Span(indices.ptr(), indices.size());
-			r_data.poly_num_indices = Span(poly_num_indices.ptr(), poly_num_indices.size());
-			r_data.edge_flags = Span(edge_flags.ptr(), edge_flags.size());
+
+		void to_compact_mesh(CompactMesh::Data &r_data) const {
+			r_data.verts = verts.span();
+			r_data.indices = indices.span();
+			r_data.poly_num_indices = poly_num_indices.span();
+			r_data.edge_flags = edge_flags.span();
 		}
 	};
-	
+
 	Data floor;
 	Data ceiling;
-	
+
 	Vector<CompactMesh::DropEdge> drop_edges;
 	Vector<u32> drop_polys;
-	
-	void to_compact_mesh(CompactMesh &r_mesh) const
-	{
+
+	void to_compact_mesh(CompactMesh &r_mesh) const {
 		floor.to_compact_mesh(r_mesh.floor);
 		ceiling.to_compact_mesh(r_mesh.ceiling);
-		r_mesh.drop_edges = Span(drop_edges.ptr(), drop_edges.size());
-		r_mesh.drop_polys = Span(drop_polys.ptr(), drop_polys.size());
+		r_mesh.drop_edges = drop_edges.span();
+		r_mesh.drop_polys = drop_polys.span();
 	}
 };
 
@@ -220,7 +217,17 @@ private:
 			internal_jump_info.clear();
 			internal_jump_ups.clear();
 		}
+
 	} jump_data;
+
+	struct DropData {
+		Vector<CompactMesh::DropEdge> edges;
+		Vector<u32> polys;
+		void clear() {
+			edges.clear();
+			polys.clear();
+		}
+	} drop_data;
 
 	freal _f32_to_fp_scale;
 	FPoint3 _f32_to_fp_offset;
@@ -264,6 +271,7 @@ public:
 		_walls.clear();
 		_narrowings.clear();
 		_POIs.clear();
+		drop_data.clear();
 		data.is_valid = false;
 	}
 
