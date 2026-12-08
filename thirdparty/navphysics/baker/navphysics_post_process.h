@@ -43,7 +43,8 @@ class PostProcess {
 			Vector<Baker::NavPolyVert> &r_out_verts, Vector<Baker::NavPoly> &r_out_polys) const;
 
 public:
-	void mark_jump_edges(Baker::NavMeshData &r_mesh,
+	void mark_jump_edges(const Baker *p_baker,
+			Baker::NavMeshData &r_mesh,
 			i32 p_max_jump_height,
 			i32 p_max_drop_height,
 			i32 p_min_jump_height,

@@ -3,6 +3,7 @@
 
 #include "navphysics_baker.h"
 #include "navphysics_drop_links.h"
+#include "navphysics_jump_links.h"
 #include "navphysics_mesh_builder.h"
 #include "navphysics_post_process.h"
 #include <cmath>
@@ -1221,6 +1222,45 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_fallback_y_dev,
 				post_min_collapse_len);
 
+		const bool has_jumps = (curr_ip.max_jump_height_units > 0) ||
+				(curr_parameters.max_drop_height >= 0) ||
+				(curr_ip.max_jump_distance_units > 0);
+		if (!is_ceiling && has_jumps) {
+			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
+			const i32 drop_xz_dist = curr_ip.agent_radius_units + ledge_erode_pad + ((5 * curr_ip.voxel_size_units + 1) / 2);
+			const i32 max_xz_dist = MAX(drop_xz_dist, curr_ip.max_jump_distance_units);
+			const i32 min_jump_dy = MAX(post_fallback_y_dev, curr_ip.max_climb_units / 2);
+			const i32 split_margin = MAX(2 * curr_ip.voxel_size_units, curr_ip.agent_radius_units / 2);
+
+			pp.mark_jump_edges(
+					this,
+					mesh,
+					curr_ip.max_jump_height_units,
+					curr_ip.max_drop_height_units,
+					min_jump_dy,
+					max_xz_dist,
+					split_margin,
+					curr_ip.voxel_size_units,
+					curr_parameters.max_verts_per_poly,
+					post_min_sin_sq_q30,
+					curr_ip.max_y_deviation_units,
+					post_min_normal_len_sq,
+					post_min_edge_len,
+					post_min_altitude,
+					post_fallback_y_dev,
+					post_min_collapse_len);
+#ifdef NP_DEV_ENABLED
+			PostProcess::validate_mesh(mesh, "after_jump_up", true, post_min_edge_len, post_min_altitude, post_min_sin_sq_q30);
+#endif
+		}
+
+		if (!is_ceiling) {
+			DropLinks::resolve_drop_polys(*this, drop_probes, min_jump_dy, mesh);
+			if (curr_ip.max_jump_distance_units > 0) {
+				JumpLinks::resolve_jump_links(*this, curr_ip, min_jump_dy, mesh);
+			}
+		}
+#if 0
 		const bool has_jumps = (curr_ip.max_jump_height_units > 0) || (curr_parameters.max_drop_height >= 0);
 		if (!is_ceiling && has_jumps) {
 			//if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
@@ -1253,6 +1293,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		if (!is_ceiling) {
 			DropLinks::resolve_drop_polys(*this, drop_probes, min_jump_dy, mesh);
 		}
+#endif
 	}
 
 	// 8. Flip the ceiling so it points downward in the output.

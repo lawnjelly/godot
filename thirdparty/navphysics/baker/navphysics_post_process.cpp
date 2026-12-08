@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "navphysics_post_process.h"
+#include "navphysics_jump_links.h"
+
 #include <cmath>
 
 namespace NavPhysics {
@@ -262,7 +264,8 @@ u64 PostProcess::_make_edge_key(u32 p_a, u32 p_b) const {
 	return (static_cast<u64>(p_a) << 32) | static_cast<u64>(p_b);
 }
 
-void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
+void PostProcess::mark_jump_edges(const Baker *p_baker,
+		Baker::NavMeshData &r_mesh,
 		i32 p_max_jump_height,
 		i32 p_max_drop_height,
 		i32 p_min_jump_height,
@@ -277,7 +280,7 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 		i32 p_min_altitude,
 		i32 p_fallback_y_dev,
 		i32 p_min_collapse_len) const {
-	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
+	if (p_max_xz_dist <= 0 || r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
 
@@ -306,7 +309,8 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 	};
 
 	Vector<BoundaryEdge> boundary_edges;
-	Vector<u32> jump_down_indices;
+	i32 be_min_x = INT32_MAX, be_max_x = INT32_MIN;
+	i32 be_min_z = INT32_MAX, be_max_z = INT32_MIN;
 
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = r_mesh.polys[p];
@@ -341,16 +345,45 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 			be.len = Math::isqrt64(len_sq);
 			be.is_jump_down = (r_mesh.poly_verts[idx_pos].edge_flags & Baker::EDGE_JUMP_DOWN) != 0;
 
-			const u32 be_idx = boundary_edges.size();
 			boundary_edges.push_back(be);
-			if (be.is_jump_down) {
-				jump_down_indices.push_back(be_idx);
-			}
+
+			be_min_x = MIN(be_min_x, MIN(A.x, B.x));
+			be_max_x = MAX(be_max_x, MAX(A.x, B.x));
+			be_min_z = MIN(be_min_z, MIN(A.z, B.z));
+			be_max_z = MAX(be_max_z, MAX(A.z, B.z));
 		}
 	}
 
-	if (jump_down_indices.is_empty()) {
+	if (boundary_edges.size() < 2) {
 		return;
+	}
+
+	constexpr i32 GRID_DIM = 64;
+	const i64 span_x = MAX(static_cast<i64>(1), static_cast<i64>(be_max_x) - be_min_x + 1);
+	const i64 span_z = MAX(static_cast<i64>(1), static_cast<i64>(be_max_z) - be_min_z + 1);
+	const i64 cell_x = MAX(static_cast<i64>(1), (span_x + GRID_DIM - 1) / GRID_DIM);
+	const i64 cell_z = MAX(static_cast<i64>(1), (span_z + GRID_DIM - 1) / GRID_DIM);
+
+	auto to_cell_x = [&](i64 x) -> i32 {
+		return CLAMP(static_cast<i32>((x - be_min_x) / cell_x), 0, GRID_DIM - 1);
+	};
+	auto to_cell_z = [&](i64 z) -> i32 {
+		return CLAMP(static_cast<i32>((z - be_min_z) / cell_z), 0, GRID_DIM - 1);
+	};
+
+	Vector<Vector<u32>> be_grid;
+	be_grid.resize(GRID_DIM * GRID_DIM);
+	for (u32 i = 0; i < boundary_edges.size(); ++i) {
+		const BoundaryEdge &be = boundary_edges[i];
+		const i32 gx0 = to_cell_x(MIN(be.a.x, be.b.x));
+		const i32 gx1 = to_cell_x(MAX(be.a.x, be.b.x));
+		const i32 gz0 = to_cell_z(MIN(be.a.z, be.b.z));
+		const i32 gz1 = to_cell_z(MAX(be.a.z, be.b.z));
+		for (i32 gz = gz0; gz <= gz1; ++gz) {
+			for (i32 gx = gx0; gx <= gx1; ++gx) {
+				be_grid[gz * GRID_DIM + gx].push_back(i);
+			}
+		}
 	}
 
 	Vector<Vector<Baker::NavPolyVert>> polys;
@@ -378,7 +411,6 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 		const u32 m = poly.size();
 		const u32 k_next = (edge_k + 1) % m;
 		const u32 u = poly[edge_k].vert;
-		// const u32 v = poly[k_next].vert;
 		const u8 orig_flag = poly[edge_k].edge_flags;
 
 		IPoint3 A, B;
@@ -514,7 +546,7 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 	struct Interval {
 		u64 d0 = 0;
 		u64 d1 = 0;
-		u8 flags = 0; // Baker::EDGE_JUMP_UP and/or Baker::EDGE_JUMP_ACCEPT
+		u8 flags = 0;
 		bool operator<(const Interval &o) const {
 			return d0 < o.d0;
 		}
@@ -523,125 +555,175 @@ void PostProcess::mark_jump_edges(Baker::NavMeshData &r_mesh,
 	const i64 min_back_dist = -static_cast<i64>(p_voxel_size_units);
 	const u64 min_jump_edge_len = static_cast<u64>(MAX(p_voxel_size_units, 1));
 	const u64 min_jump_edge_len_sq = min_jump_edge_len * min_jump_edge_len;
+	const u64 max_xz_dist_sq = static_cast<u64>(p_max_xz_dist) * static_cast<u64>(p_max_xz_dist);
 	Vector<Interval> intervals;
+	Vector<u32> tested_u;
 
 	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
 		const BoundaryEdge &L = boundary_edges[bi];
 		intervals.clear();
+		tested_u.clear();
 
 		const i64 max_band = static_cast<i64>(p_max_xz_dist) * static_cast<i64>(L.len);
 		const i64 min_band = min_back_dist * static_cast<i64>(L.len);
 
-		for (u32 ji = 0; ji < jump_down_indices.size(); ++ji) {
-			const u32 uj = jump_down_indices[ji];
-			if (uj == bi) {
-				continue;
-			}
-			const BoundaryEdge &U = boundary_edges[uj];
+		const i32 gx0 = to_cell_x(static_cast<i64>(MIN(L.a.x, L.b.x)) - p_max_xz_dist);
+		const i32 gx1 = to_cell_x(static_cast<i64>(MAX(L.a.x, L.b.x)) + p_max_xz_dist);
+		const i32 gz0 = to_cell_z(static_cast<i64>(MIN(L.a.z, L.b.z)) - p_max_xz_dist);
+		const i32 gz1 = to_cell_z(static_cast<i64>(MAX(L.a.z, L.b.z)) + p_max_xz_dist);
 
-			// 1. Facing check: outward normals point roughly opposite (dot / (|nL|*|nU|) < -0.3).
-			const i64 ndot = L.nx * U.nx + L.nz * U.nz;
-			if (ndot >= 0) {
-				continue;
-			}
-			const u64 abs_ndot = Math::uabs64(ndot);
-			if (Math::mul_cmp_u128(
-						Math::U128::mul_u64(abs_ndot, abs_ndot), Math::U128::from_u64(100),
-						Math::U128::mul_u64(L.len_sq, U.len_sq), Math::U128::from_u64(9)) <= 0) {
-				continue;
-			}
-
-			// 2. Clip U (C -> D) to signed-distance band [min_band, max_band] in front of L (in Q30).
-			const i64 dC = (static_cast<i64>(U.a.x) - L.a.x) * L.nx + (static_cast<i64>(U.a.z) - L.a.z) * L.nz;
-			const i64 dD = (static_cast<i64>(U.b.x) - L.a.x) * L.nx + (static_cast<i64>(U.b.z) - L.a.z) * L.nz;
-			i64 t0_q30 = 0;
-			i64 t1_q30 = static_cast<i64>(Math::NP_Q30_ONE);
-
-			auto clip_band = [&](i64 d0, i64 d1, i64 bound, bool keep_less) -> bool {
-				const bool in0 = keep_less ? (d0 <= bound) : (d0 >= bound);
-				const bool in1 = keep_less ? (d1 <= bound) : (d1 >= bound);
-				if (!in0 && !in1) {
-					return false;
-				}
-				if (in0 != in1) {
-					i64 den = d1 - d0;
-					i64 num = bound - d0;
-					if (den < 0) {
-						den = -den;
-						num = -num;
+		for (i32 gz = gz0; gz <= gz1; ++gz) {
+			for (i32 gx = gx0; gx <= gx1; ++gx) {
+				const Vector<u32> &cell = be_grid[gz * GRID_DIM + gx];
+				for (u32 ci = 0; ci < cell.size(); ++ci) {
+					const u32 uj = cell[ci];
+					if (uj == bi) {
+						continue;
 					}
-					const Math::U128 num_q30 = Math::U128::mul_u64(Math::uabs64(num), Math::NP_Q30_ONE);
-					const i64 t = static_cast<i64>(Math::_div_u128_u64(num_q30 + Math::U128::from_u64(static_cast<u64>(den) >> 1), static_cast<u64>(den)));
-					if (in0) {
-						t1_q30 = MIN(t1_q30, t);
+
+					bool already_tested = false;
+					for (u32 ti = 0; ti < tested_u.size(); ++ti) {
+						if (tested_u[ti] == uj) {
+							already_tested = true;
+							break;
+						}
+					}
+					if (already_tested) {
+						continue;
+					}
+					tested_u.push_back(uj);
+
+					const BoundaryEdge &U = boundary_edges[uj];
+					if (U.poly_idx == L.poly_idx) {
+						continue;
+					}
+
+					// 1. Facing check: outward normals point roughly opposite (dot / (|nL|*|nU|) < -0.3).
+					const i64 ndot = L.nx * U.nx + L.nz * U.nz;
+					if (ndot >= 0) {
+						continue;
+					}
+					const u64 abs_ndot = Math::uabs64(ndot);
+					if (Math::mul_cmp_u128(
+								Math::U128::mul_u64(abs_ndot, abs_ndot), Math::U128::from_u64(100),
+								Math::U128::mul_u64(L.len_sq, U.len_sq), Math::U128::from_u64(9)) <= 0) {
+						continue;
+					}
+
+					// 2. Clip U (C -> D) to signed-distance band [min_band, max_band] in front of L (in Q30).
+					const i64 dC = (static_cast<i64>(U.a.x) - L.a.x) * L.nx + (static_cast<i64>(U.a.z) - L.a.z) * L.nz;
+					const i64 dD = (static_cast<i64>(U.b.x) - L.a.x) * L.nx + (static_cast<i64>(U.b.z) - L.a.z) * L.nz;
+					i64 t0_q30 = 0;
+					i64 t1_q30 = static_cast<i64>(Math::NP_Q30_ONE);
+
+					auto clip_band = [&](i64 d0, i64 d1, i64 bound, bool keep_less) -> bool {
+						const bool in0 = keep_less ? (d0 <= bound) : (d0 >= bound);
+						const bool in1 = keep_less ? (d1 <= bound) : (d1 >= bound);
+						if (!in0 && !in1) {
+							return false;
+						}
+						if (in0 != in1) {
+							i64 den = d1 - d0;
+							i64 num = bound - d0;
+							if (den < 0) {
+								den = -den;
+								num = -num;
+							}
+							const Math::U128 num_q30 = Math::U128::mul_u64(Math::uabs64(num), Math::NP_Q30_ONE);
+							const i64 t = static_cast<i64>(Math::_div_u128_u64(num_q30 + Math::U128::from_u64(static_cast<u64>(den) >> 1), static_cast<u64>(den)));
+							if (in0) {
+								t1_q30 = MIN(t1_q30, t);
+							} else {
+								t0_q30 = MAX(t0_q30, t);
+							}
+						}
+						return t0_q30 <= t1_q30;
+					};
+
+					if (!clip_band(dC, dD, max_band, true) || !clip_band(dC, dD, min_band, false)) {
+						continue;
+					}
+
+					// 3. Project clipped U segment onto L's tangent [0, L.len_sq].
+					const i64 u_dx = static_cast<i64>(U.b.x) - U.a.x;
+					const i64 u_dy = static_cast<i64>(U.b.y) - U.a.y;
+					const i64 u_dz = static_cast<i64>(U.b.z) - U.a.z;
+
+					const IPoint3 C_clip(
+							U.a.x + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dx, Math::NP_Q30_ONE)),
+							U.a.y + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dy, Math::NP_Q30_ONE)),
+							U.a.z + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dz, Math::NP_Q30_ONE)));
+					const IPoint3 D_clip(
+							U.a.x + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dx, Math::NP_Q30_ONE)),
+							U.a.y + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dy, Math::NP_Q30_ONE)),
+							U.a.z + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dz, Math::NP_Q30_ONE)));
+
+					const i64 dotC = (static_cast<i64>(C_clip.x) - L.a.x) * L.dx + (static_cast<i64>(C_clip.z) - L.a.z) * L.dz;
+					const i64 dotD = (static_cast<i64>(D_clip.x) - L.a.x) * L.dx + (static_cast<i64>(D_clip.z) - L.a.z) * L.dz;
+
+					const i64 raw0 = MIN(dotC, dotD);
+					const i64 raw1 = MAX(dotC, dotD);
+					if (raw1 <= 0 || raw0 >= static_cast<i64>(L.len_sq)) {
+						continue;
+					}
+					const u64 d0 = static_cast<u64>(MAX(static_cast<i64>(0), raw0));
+					const u64 d1 = static_cast<u64>(MIN(static_cast<i64>(L.len_sq), raw1));
+					if (d1 <= d0) {
+						continue;
+					}
+					const u64 span_d = d1 - d0;
+					if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
+						continue;
+					}
+
+					// 4. Height check & solid voxel occlusion check at the overlapping midpoint.
+					const u64 d_mid = d0 + (span_d >> 1);
+					const IPoint3 ptL(
+							L.a.x + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.x) - L.a.x, L.len_sq)),
+							L.a.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq)),
+							L.a.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.z) - L.a.z, L.len_sq)));
+
+					const u64 u_dot_span = static_cast<u64>(raw1 - raw0);
+					const i64 u_num_s = (dotD >= dotC) ? (static_cast<i64>(d_mid) - dotC) : (dotC - static_cast<i64>(d_mid));
+					const u64 u_num = static_cast<u64>(MAX(static_cast<i64>(0), u_num_s));
+					const IPoint3 ptU(
+							C_clip.x + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.x) - C_clip.x, u_dot_span)),
+							C_clip.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.y) - C_clip.y, u_dot_span)),
+							C_clip.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.z) - C_clip.z, u_dot_span)));
+
+					if (IPoint3::dist_sq_xz(ptL, ptU) > max_xz_dist_sq) {
+						continue;
+					}
+
+					const i64 dy = static_cast<i64>(ptU.y) - ptL.y;
+					u8 flags = 0;
+
+					if (dy > p_min_jump_height) {
+						if (U.is_jump_down && (p_max_drop_height <= 0 || dy <= p_max_drop_height)) {
+							flags |= Baker::EDGE_JUMP_ACCEPT;
+						}
+						if (p_max_jump_height > 0 && dy <= p_max_jump_height) {
+							flags |= Baker::EDGE_JUMP_UP;
+						}
+					} else if (dy < -p_min_jump_height) {
+						if (p_max_drop_height <= 0 || (-dy) <= p_max_drop_height) {
+							flags |= Baker::EDGE_JUMP_CROSS;
+						}
 					} else {
-						t0_q30 = MAX(t0_q30, t);
+						flags |= Baker::EDGE_JUMP_CROSS;
 					}
+
+					if (flags == 0) {
+						continue;
+					}
+
+					if (p_baker != nullptr && !JumpLinks::is_corridor_clear(*p_baker, ptL, ptU)) {
+						continue;
+					}
+
+					intervals.push_back({ d0, d1, flags });
 				}
-				return t0_q30 <= t1_q30;
-			};
-
-			if (!clip_band(dC, dD, max_band, true) || !clip_band(dC, dD, min_band, false)) {
-				continue;
 			}
-
-			// 3. Project clipped U segment onto L's tangent [0, L.len_sq].
-			const i64 u_dx = static_cast<i64>(U.b.x) - U.a.x;
-			const i64 u_dy = static_cast<i64>(U.b.y) - U.a.y;
-			const i64 u_dz = static_cast<i64>(U.b.z) - U.a.z;
-
-			const IPoint3 C_clip(
-					U.a.x + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dx, Math::NP_Q30_ONE)),
-					U.a.y + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dy, Math::NP_Q30_ONE)),
-					U.a.z + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dz, Math::NP_Q30_ONE)));
-			const IPoint3 D_clip(
-					U.a.x + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dx, Math::NP_Q30_ONE)),
-					U.a.y + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dy, Math::NP_Q30_ONE)),
-					U.a.z + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dz, Math::NP_Q30_ONE)));
-
-			const i64 dotC = (static_cast<i64>(C_clip.x) - L.a.x) * L.dx + (static_cast<i64>(C_clip.z) - L.a.z) * L.dz;
-			const i64 dotD = (static_cast<i64>(D_clip.x) - L.a.x) * L.dx + (static_cast<i64>(D_clip.z) - L.a.z) * L.dz;
-
-			const i64 raw0 = MIN(dotC, dotD);
-			const i64 raw1 = MAX(dotC, dotD);
-			if (raw1 <= 0 || raw0 >= static_cast<i64>(L.len_sq)) {
-				continue;
-			}
-			const u64 d0 = static_cast<u64>(MAX(static_cast<i64>(0), raw0));
-			const u64 d1 = static_cast<u64>(MIN(static_cast<i64>(L.len_sq), raw1));
-			if (d1 <= d0) {
-				continue;
-			}
-			const u64 span_d = d1 - d0;
-			if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
-				continue;
-			}
-
-			// 4. Height check at the overlapping midpoint.
-			const u64 d_mid = d0 + (span_d >> 1);
-			const i64 yL = static_cast<i64>(L.a.y) + _round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq);
-			const i64 yU = Math::_round_div_i64(static_cast<i64>(C_clip.y) + D_clip.y, 2);
-			const i64 dy = yU - yL;
-
-			if (dy <= p_min_jump_height) {
-				continue;
-			}
-
-			u8 flags = 0;
-			// Can we land here when jumping down from above?
-			if (p_max_drop_height <= 0 || dy <= p_max_drop_height) {
-				flags |= Baker::EDGE_JUMP_ACCEPT;
-			}
-			// Can we jump up from here onto the ledge?
-			if (p_max_jump_height > 0 && dy <= p_max_jump_height) {
-				flags |= Baker::EDGE_JUMP_UP;
-			}
-
-			if (flags == 0) {
-				continue;
-			}
-
-			intervals.push_back({ d0, d1, flags });
 		}
 
 		if (intervals.is_empty()) {

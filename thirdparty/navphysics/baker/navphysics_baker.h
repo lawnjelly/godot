@@ -59,7 +59,7 @@ public:
 		u32 first_drop_poly = 0; // Starting index into NavMeshData::drop_polys
 		u16 num_drop_polys = 0; // Number of entries in NavMeshData::drop_polys
 	};
-	
+
 	struct JumpLink {
 		u32 from_poly_vert_idx = 0; // Index into NavMeshData::poly_verts (sorted ascending)
 		u32 to_poly_vert_idx = 0; // Target wall/edge index into NavMeshData::poly_verts
@@ -67,9 +67,8 @@ public:
 		u32 to_poly_idx = 0; // Owning NavPoly index (target)
 		u8 flags = 0; // EdgeFlags subset describing the transition (UP / ACCEPT / CROSS)
 	};
-	
-	struct NavMeshData {
 
+	struct NavMeshData {
 		Vector<IPoint3> vertices;
 		Vector<NavPolyVert> poly_verts;
 		Vector<NavPoly> polys;
