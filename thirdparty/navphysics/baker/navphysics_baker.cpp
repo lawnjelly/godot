@@ -1017,6 +1017,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	int_params_floor.cos_max_slope_sq_q30 = Math::cos_deg_to_sq_q30(parameters.walkable_slope);
 	int_params_floor.min_sin_sq_q30 = Math::sin_to_sq_q30(static_cast<freal>(1.5e-3));
 
+	// Note : If erode_ledges is true, we might to add agent_radius_units to this.
+	int_params_floor.max_jump_distance_units = (parameters.max_jump_distance > 0)
+			? to_units_pos(parameters.max_jump_distance, 1)
+			: 0;
+
 	int_params_ceiling = int_params_floor;
 	int_params_ceiling.agent_radius_units = 0;
 	int_params_ceiling.erode_radius_milli = 0;

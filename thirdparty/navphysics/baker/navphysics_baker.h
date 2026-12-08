@@ -21,7 +21,7 @@ namespace NavPhysics {
 
 class Baker {
 	friend class DropLinks;
-	
+
 	static constexpr u32 WIDTH_VOXELS = 192;
 	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
 	static constexpr i32 ERODE_UNIT = 1000;
@@ -34,6 +34,7 @@ public:
 		EDGE_JUMP_DOWN = 1 << 0,
 		EDGE_JUMP_UP = 1 << 1,
 		EDGE_JUMP_ACCEPT = 1 << 2, // Landing edge for downward jumps.
+		EDGE_JUMP_CROSS = 1 << 3, // Edge-to-edge jump across a gap (same height / small step).
 	};
 
 	enum TriFlags : u8 {
@@ -59,11 +60,20 @@ public:
 	};
 
 	struct NavMeshData {
+		struct JumpLink {
+			u32 from_poly_vert_idx = 0; // Index into NavMeshData::poly_verts (sorted ascending)
+			u32 to_poly_vert_idx = 0; // Target wall/edge index into NavMeshData::poly_verts
+			u32 from_poly_idx = 0; // Owning NavPoly index (source)
+			u32 to_poly_idx = 0; // Owning NavPoly index (target)
+			u8 flags = 0; // EdgeFlags subset describing the transition (UP / ACCEPT / CROSS)
+		};
+
 		Vector<IPoint3> vertices;
 		Vector<NavPolyVert> poly_verts;
 		Vector<NavPoly> polys;
 		Vector<DropEdge> drop_edges;
 		Vector<u32> drop_polys;
+		Vector<JumpLink> jump_links;
 
 		// World bounds & uniform quantization metadata (IPoint3 <-> world FPoint3).
 		AABB world_aabb;
@@ -71,6 +81,26 @@ public:
 		i32 quantize_half_range = 0;
 		f64 quantize_scale = 1.0;
 		f64 quantize_inv_scale = 1.0;
+
+		// Returns the first JumpLink for p_poly_vert_idx (binary search), or nullptr if none.
+		// Iterate forward while link->from_poly_vert_idx == p_poly_vert_idx.
+		const JumpLink *find_first_jump_link(u32 p_poly_vert_idx, u32 &r_start_idx) const {
+			u32 lo = 0;
+			u32 hi = jump_links.size();
+			while (lo < hi) {
+				const u32 mid = lo + ((hi - lo) >> 1);
+				if (jump_links[mid].from_poly_vert_idx < p_poly_vert_idx) {
+					lo = mid + 1;
+				} else {
+					hi = mid;
+				}
+			}
+			if (lo < jump_links.size() && jump_links[lo].from_poly_vert_idx == p_poly_vert_idx) {
+				r_start_idx = lo;
+				return &jump_links[lo];
+			}
+			return nullptr;
+		}
 
 		const DropEdge *find_drop_edge(u32 p_poly_vert_idx) const {
 			u32 lo = 0;
@@ -102,6 +132,7 @@ public:
 			polys.clear();
 			drop_edges.clear();
 			drop_polys.clear();
+			jump_links.clear();
 			world_aabb.zero();
 			quantize_bits = 19;
 			quantize_half_range = 0;
@@ -118,6 +149,7 @@ public:
 		freal max_climb = 0.25;
 		freal max_jump_height = 1; // Max upward jump onto a ledge (<= 0 disables jump-up marking)
 		freal max_drop_height = 0; // Max downward drop off a ledge (<= 0 allows any drop with a floor below)
+		freal max_jump_distance = 0.5; // Max XZ distance in world space between jump edges (<= 0 disables edge-to-edge jump links)
 		freal walkable_slope = 45;
 		u32 max_verts_per_poly = 6;
 		freal max_y_deviation = 0.08;
@@ -141,7 +173,6 @@ public:
 	};
 
 private:
-
 	struct DropProbe {
 		IPoint3 edge_pos;
 		i8 out_dx = 0;
@@ -158,6 +189,7 @@ private:
 		i32 link_climb_units = 0;
 		i32 max_jump_height_units = 0;
 		i32 max_drop_height_units = 0;
+		i32 max_jump_distance_units = 0;
 		i32 max_y_deviation_units = 1;
 		i32 merge_eps_units = 1;
 		i32 wall_eps_units = 1;
