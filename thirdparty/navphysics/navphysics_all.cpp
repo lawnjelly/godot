@@ -10,6 +10,7 @@
 #include "baker/navphysics_mesh_builder.cpp"
 #include "baker/navphysics_post_process.cpp"
 #include "baker/navphysics_drop_links.cpp"
+#include "baker/navphysics_jump_links.cpp"
 #include "navphysics_agent.cpp"
 #include "navphysics_error.cpp"
 #include "navphysics_extender.cpp"
