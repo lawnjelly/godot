@@ -688,7 +688,7 @@ void NPMesh::set_data(const Vector<uint8_t> &p_data) {
 	debug_data.changed = true;
 
 	if (p_data.size()) {
-		NavPhysics::Mesh::MeshParams params;
+		NavPhysics::CompactMesh::Params params;
 
 		Ref<NPBakeParams_Agent> bpa = get_bake_params_agent();
 		if (bpa.is_valid()) {
@@ -1016,8 +1016,7 @@ bool NPMesh::bake(Node *p_node) {
 	print_line("Baked " + itos(vertices.size()) + " vertices, " + itos(indices.size()) + " indices.");
 
 	if (vertices.size() > 0 && indices.size() > 0) {
-		BakedMeshData floor_mesh;
-		BakedMeshData ceiling_mesh;
+		NavPhysics::CompactMeshData cmesh;
 
 		NavPhysics::Baker baker;
 		NavPhysics::Baker::NavMeshData baked_mesh_data_floor;
@@ -1058,62 +1057,54 @@ bool NPMesh::bake(Node *p_node) {
 		for (uint32_t p = 0; p < baked_mesh_data_floor.polys.size(); p++) {
 			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_floor.polys[p];
 
-			BakedMeshData::Poly bpoly;
-			bpoly.first_index = floor_mesh.indices.size();
-			bpoly.num_indices = poly.num_indices;
-			floor_mesh.polys.push_back(bpoly);
+			cmesh.floor.poly_num_indices.push_back(poly.num_indices);
 
 			for (u32 i = 0; i < poly.num_indices; i++) {
 				u32 idx = i + poly.first_index;
 				const NavPhysics::Baker::NavPolyVert &npv = baked_mesh_data_floor.poly_verts[idx];
-				floor_mesh.indices.push_back(npv.vert);
-				floor_mesh.loader_edge_flags.push_back(npv.edge_flags);
-
-				BakedMeshData::Edge edge;
-
-				if (npv.edge_flags & NavPhysics::Baker::EDGE_JUMP_DOWN) {
-					const NavPhysics::Baker::DropEdge *drop_edge = baked_mesh_data_floor.find_drop_edge(floor_mesh.indices.size() - 1);
-
-					if (drop_edge) {
-						DEV_ASSERT(drop_edge->poly_idx == p);
-						edge.first_drop_poly = floor_mesh.drop_poly_ids.size();
-						DEV_ASSERT(edge.first_drop_poly == drop_edge->first_drop_poly);
-						edge.num_drop_polys = drop_edge->num_drop_polys;
-
-						// Copy the drop poly IDs.
-						for (uint32_t n = 0; n < edge.num_drop_polys; n++) {
-							floor_mesh.drop_poly_ids.push_back(baked_mesh_data_floor.drop_polys[edge.first_drop_poly + n]);
-						}
-					}
-				}
-				floor_mesh.edges.push_back(edge);
+				cmesh.floor.indices.push_back(npv.vert);
+				cmesh.floor.edge_flags.push_back(npv.edge_flags);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
 			NavPhysics::FPoint3 vt = baked_mesh_data_floor.to_world(baked_mesh_data_floor.vertices[v]);
-			floor_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
+			cmesh.floor.verts.push_back(vt);
+		}
+
+		// Drop edges.
+		for (uint32_t n = 0; n < cmesh.floor.indices.size(); n++) {
+			const NavPhysics::Baker::DropEdge *drop_edge = baked_mesh_data_floor.find_drop_edge(n);
+			if (drop_edge) {
+				NavPhysics::CompactMesh::DropEdge de;
+				de.edge_id = drop_edge->poly_vert_idx;
+				de.first_drop_poly = drop_edge->first_drop_poly;
+				de.num_drop_polys = drop_edge->num_drop_polys;
+				cmesh.drop_edges.push_back(de);
+			}
+		}
+
+		// Drop polys.
+		for (uint32_t n = 0; n < baked_mesh_data_floor.drop_polys.size(); n++) {
+			cmesh.drop_polys.push_back(baked_mesh_data_floor.drop_polys[n]);
 		}
 
 		// CEILING
 		for (uint32_t p = 0; p < baked_mesh_data_ceiling.polys.size(); p++) {
 			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_ceiling.polys[p];
 
-			BakedMeshData::Poly bpoly;
-			bpoly.first_index = ceiling_mesh.indices.size();
-			bpoly.num_indices = poly.num_indices;
-			ceiling_mesh.polys.push_back(bpoly);
+			cmesh.ceiling.poly_num_indices.push_back(poly.num_indices);
 
 			for (i32 i = poly.num_indices - 1; i >= 0; i--) {
 				u32 idx = i + poly.first_index;
-				ceiling_mesh.indices.push_back(baked_mesh_data_ceiling.poly_verts[idx].vert);
+				cmesh.ceiling.indices.push_back(baked_mesh_data_ceiling.poly_verts[idx].vert);
 			}
 		}
 		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {
 			NavPhysics::FPoint3 vt = baked_mesh_data_ceiling.to_world(baked_mesh_data_ceiling.vertices[v]);
-			ceiling_mesh.vertices.push_back(NPHelper::np_fpoint3_to_vector3(vt));
+			cmesh.ceiling.verts.push_back(vt);
 		}
 
-		bake_load(floor_mesh, ceiling_mesh);
+		bake_load(cmesh);
 	}
 
 #ifdef TOOLS_ENABLED
@@ -1166,8 +1157,9 @@ bool NPMesh::clear() {
 		}                                              \
 	}
 
-bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ceiling) {
+bool NPMesh::bake_load(const NavPhysics::CompactMeshData &p_source) {
 	NavPhysics::Loader loader;
+#if 0
 	NavPhysics::Loader::SourceMeshData source_floor;
 	NavPhysics::Loader::SourceMeshData source_ceiling;
 
@@ -1233,10 +1225,14 @@ bool NPMesh::bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ce
 	source_ceiling.num_polys = ceil_poly_num_inds.size();
 	source_ceiling.poly_num_indices = ceil_poly_num_inds.ptr();
 
+#endif
 	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	NP_DEV_ASSERT(mesh);
 
-	loader.bake_mesh(source_floor, source_ceiling, *mesh);
+	NavPhysics::CompactMesh cmesh;
+	p_source.to_compact_mesh(cmesh);
+
+	loader.bake_mesh(cmesh, *mesh);
 
 	// Load the jump polys.
 	//	for (u32 n=0; n<p_navmesh.edges.size(); n++)

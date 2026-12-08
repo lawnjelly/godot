@@ -7,6 +7,10 @@
 
 class NavigationMeshInstance;
 
+namespace NavPhysics {
+struct CompactMeshData;
+}
+
 #ifdef TOOLS_ENABLED
 struct EditorProgress;
 #endif
@@ -178,7 +182,7 @@ private:
 
 	void _duplicate_bake_params(const NPBakeParams_Agent &p_params, NPBakeParams_Agent &r_dest) const;
 
-	bool bake_load(const BakedMeshData &p_navmesh, const BakedMeshData &p_ceiling);
+	bool bake_load(const NavPhysics::CompactMeshData &p_source);
 
 	void set_param_enabled(NPBakeParams::ParamEnabled p_param, bool p_enabled);
 	bool get_param_enabled(NPBakeParams::ParamEnabled p_param);

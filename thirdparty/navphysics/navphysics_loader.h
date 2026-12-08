@@ -49,6 +49,7 @@ class Loader {
 	static bool _is_editor;
 
 public:
+	/*
 	struct SourceMeshData {
 		const FPoint3 *verts = nullptr;
 		const u32 *indices = nullptr;
@@ -61,6 +62,7 @@ public:
 
 		Mesh::MeshParams params;
 	};
+	*/
 
 	struct WorkingMeshData {
 		struct SubMesh {
@@ -104,11 +106,11 @@ public:
 		u32 agent_height = 0;
 	};
 
-	bool bake_mesh(const SourceMeshData &p_source_mesh, const SourceMeshData &p_source_ceiling_mesh, Mesh &r_mesh);
+	bool bake_mesh(const CompactMesh &p_source_mesh, Mesh &r_mesh);
 
 	bool extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh);
 
-	bool load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const Mesh::MeshParams &p_params);
+	bool load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const CompactMesh::Params &p_params);
 	uint32_t prepare_raw_data(Mesh &r_mesh);
 	void prepare_raw_data_submesh(const WorkingMeshData::SubMesh &p_submesh);
 	bool save_raw_data(uint8_t *r_data, uint32_t p_num_bytes);
@@ -126,10 +128,10 @@ private:
 	void log_load(String p_sz);
 
 	void _load(Mesh &r_mesh);
+	
+	bool _is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const;
 
-	bool _is_bake_poly_valid(const SourceMeshData &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const;
-
-	bool bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData &p_ceil_mesh, Mesh &r_dest);
+	bool bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest);
 	bool _load_polys(u32 p_num_polys, const u32 *p_num_poly_inds, u32 p_ceiling_num_polys, const u32 *p_ceiling_num_poly_inds, Mesh &r_mesh);
 	bool _load_ceiling_polys(u32 p_num_polys, const u32 *p_num_poly_inds, Mesh &r_mesh);
 	void _calculate_poly_bounds(Mesh::SubMesh &r_submesh);

@@ -8,7 +8,6 @@
 #include "navphysics_math.h"
 #include "navphysics_mesh_funcs.h"
 #include "navphysics_rect.h"
-#include "navphysics_simplifier.h"
 
 #include <cstring>
 
@@ -407,7 +406,7 @@ void Loader::_calculate_poly_bounds(Mesh::SubMesh &r_submesh) {
 	}
 }
 
-bool Loader::_is_bake_poly_valid(const SourceMeshData &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const {
+bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const {
 	if (p_num_indices < 3) {
 		return false;
 	}
@@ -462,10 +461,12 @@ bool Loader::_is_bake_poly_valid(const SourceMeshData &p_mesh, u32 p_first_index
 	return true;
 }
 
-bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData &p_ceil_mesh, Mesh &r_dest) {
-	if (!p_mesh.num_verts)
+bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
+	const CompactMesh::Data &floor = p_mesh.floor;
+	
+	if (!floor.verts.size())
 		return false;
-	if (!p_mesh.num_indices)
+	if (!floor.indices.size())
 		return false;
 
 	r_dest.mesh_params = p_mesh.params;
@@ -479,22 +480,24 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 	u32 index_count = 0;
 	u32 valid_floor_poly_count = 0;
 	Vector<u32> valid_floor_poly_num_indices;
-	valid_floor_poly_num_indices.resize(p_mesh.num_polys);
+	
+	u32 num_floor_polys = floor.poly_num_indices.size();
+	valid_floor_poly_num_indices.resize(num_floor_polys);
 
-	for (u32 n = 0; n < p_mesh.num_polys; n++) {
-		u32 num_inds = p_mesh.poly_num_indices[n];
+	for (u32 n = 0; n < num_floor_polys; n++) {
+		u32 num_inds = floor.poly_num_indices[n];
 
 		NP_LLOG(String("Poly ") + n);
 
-		if (!_is_bake_poly_valid(p_mesh, index_count, num_inds, false)) {
+		if (!_is_bake_poly_valid(floor, index_count, num_inds, false)) {
 			log(String("Floor poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
 			continue;
 		}
 
 		for (u32 v = 0; v < num_inds; v++) {
-			if (p_mesh.edge_flags) {
-				u32 edge_flags = p_mesh.edge_flags[index_count];
+			if (p_mesh.floor.edge_flags.ptr()) {
+				u32 edge_flags = floor.edge_flags[index_count];
 				u32 wall_id = r_dest.floor.inds.size(); // the index about to be added
 
 				if (edge_flags & (u32)NavPhysics::EdgeFlags::EDGE_JUMP_UP) {
@@ -524,10 +527,10 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 						}
 						*/
 
-			u32 ind = p_mesh.indices[index_count++];
-
-			NP_DEV_ASSERT(ind < p_mesh.num_verts);
-			const FPoint3 &pt = p_mesh.verts[ind];
+			u32 ind = floor.indices[index_count++];
+			
+			NP_DEV_ASSERT(ind < floor.verts.size());
+			const FPoint3 &pt = floor.verts[ind];
 
 			u32 new_ind = find_or_create_vert(r_dest.floor.fverts3, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
@@ -550,24 +553,29 @@ bool Loader::bake_load_polys(const SourceMeshData &p_mesh, const SourceMeshData 
 
 	index_count = 0;
 	u32 valid_ceiling_poly_count = 0;
+	
+	const CompactMesh::Data &ceiling = p_mesh.ceiling;
+	
 	Vector<u32> valid_ceiling_poly_num_indices;
-	valid_ceiling_poly_num_indices.resize(p_ceil_mesh.num_polys);
+	
+	u32 num_ceiling_polys = ceiling.poly_num_indices.size();
+	valid_ceiling_poly_num_indices.resize(num_ceiling_polys);
 
-	for (u32 n = 0; n < p_ceil_mesh.num_polys; n++) {
-		u32 num_inds = p_ceil_mesh.poly_num_indices[n];
+	for (u32 n = 0; n < num_ceiling_polys; n++) {
+		u32 num_inds = ceiling.poly_num_indices[n];
 
 		NP_LLOG(String("Ceil Poly ") + n);
-		if (!_is_bake_poly_valid(p_ceil_mesh, index_count, num_inds, true)) {
+		if (!_is_bake_poly_valid(ceiling, index_count, num_inds, true)) {
 			log(String("Ceiling poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
 			continue;
 		}
 
 		for (u32 v = 0; v < num_inds; v++) {
-			u32 ind = p_ceil_mesh.indices[index_count++];
-
-			NP_DEV_ASSERT(ind < p_ceil_mesh.num_verts);
-			const FPoint3 &pt = p_ceil_mesh.verts[ind];
+			u32 ind = ceiling.indices[index_count++];
+			
+			NP_DEV_ASSERT(ind < ceiling.verts.size());
+			const FPoint3 &pt = ceiling.verts[ind];
 
 			u32 new_ind = find_or_create_vert(r_dest.ceiling.fverts3, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
@@ -1259,7 +1267,7 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 	return true;
 }
 
-bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const Mesh::MeshParams &p_params) {
+bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const CompactMesh::Params  &p_params) {
 	r_mesh.data.is_valid = false;
 
 	// FOURCC?
@@ -1757,32 +1765,16 @@ void Loader::unextend_mesh(Mesh &r_mesh) {
 #endif
 }
 
-bool Loader::bake_mesh(const SourceMeshData &p_source_mesh, const SourceMeshData &p_source_ceiling_mesh, Mesh &r_mesh) {
+bool Loader::bake_mesh(const CompactMesh &p_source_mesh, Mesh &r_mesh) {
 	r_mesh.clear();
-
-	if (!p_source_mesh.verts)
+	
+	if (!p_source_mesh.floor.verts.size())
 		return false;
-	if (!p_source_mesh.indices)
+	if (!p_source_mesh.floor.indices.size())
 		return false;
 
-	// Only simplify if not coming from the new baker.
-	// If we do simplify from the new baker, we would need to keep the edge
-	// flags in sync, which is not yet implemented.
-	// And simplification is likely not necessary from new baker.
-	if (!p_source_mesh.edge_flags) {
-		Simplifier simp;
-		SourceMeshData smd = simp.simplify(p_source_mesh);
-
-		Simplifier simp2;
-		SourceMeshData smd_ceiling = simp2.simplify(p_source_ceiling_mesh);
-
-		if (!bake_load_polys(smd, smd_ceiling, r_mesh)) {
-			goto failed;
-		}
-	} else {
-		if (!bake_load_polys(p_source_mesh, p_source_ceiling_mesh, r_mesh)) {
-			goto failed;
-		}
+	if (!bake_load_polys(p_source_mesh, r_mesh)) {
+		goto failed;
 	}
 
 	bake_fixed_point_verts(r_mesh);

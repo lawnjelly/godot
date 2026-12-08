@@ -15,6 +15,70 @@
 
 namespace NavPhysics {
 
+// For loading / saving / baking.
+struct CompactMesh {
+	struct Params {
+		f32 agent_radius = 0.5;
+		f32 agent_height = 1.5;
+		f32 agent_max_jump = 0;
+		f32 agent_max_drop = 0;
+		f32 exit_lip = 0.1;
+	} params;
+
+	struct DropEdge {
+		uint32_t edge_id = 0;
+		uint32_t first_drop_poly = 0;
+		uint32_t num_drop_polys = 0;
+	};
+
+	struct Data {
+		Span<FPoint3> verts;
+		Span<u32> indices;
+		Span<u32> poly_num_indices;
+		Span<u8> edge_flags;
+	};
+
+	Data floor;
+	Data ceiling;
+
+	Span<DropEdge> drop_edges;
+	Span<u32> drop_polys;
+};
+
+struct CompactMeshData
+{
+	CompactMesh::Params params;
+	
+	struct Data {
+		Vector<FPoint3> verts;
+		Vector<u32> indices;
+		Vector<u32> poly_num_indices;
+		Vector<u8> edge_flags;
+		
+		void to_compact_mesh(CompactMesh::Data &r_data) const
+		{
+			r_data.verts = Span(verts.ptr(), verts.size());
+			r_data.indices = Span(indices.ptr(), indices.size());
+			r_data.poly_num_indices = Span(poly_num_indices.ptr(), poly_num_indices.size());
+			r_data.edge_flags = Span(edge_flags.ptr(), edge_flags.size());
+		}
+	};
+	
+	Data floor;
+	Data ceiling;
+	
+	Vector<CompactMesh::DropEdge> drop_edges;
+	Vector<u32> drop_polys;
+	
+	void to_compact_mesh(CompactMesh &r_mesh) const
+	{
+		floor.to_compact_mesh(r_mesh.floor);
+		ceiling.to_compact_mesh(r_mesh.ceiling);
+		r_mesh.drop_edges = Span(drop_edges.ptr(), drop_edges.size());
+		r_mesh.drop_polys = Span(drop_polys.ptr(), drop_polys.size());
+	}
+};
+
 class Mesh {
 	friend class Loader;
 	friend class MeshInstance;
@@ -106,18 +170,18 @@ class Mesh {
 	} data;
 
 public:
-	struct MeshParams {
-		f32 agent_radius = 0.5;
-		f32 agent_height = 1.5;
-		f32 agent_max_jump = 0;
-		f32 agent_max_drop = 0;
-		f32 exit_lip = 0.1;
-	};
+	//	struct MeshParams {
+	//		f32 agent_radius = 0.5;
+	//		f32 agent_height = 1.5;
+	//		f32 agent_max_jump = 0;
+	//		f32 agent_max_drop = 0;
+	//		f32 exit_lip = 0.1;
+	//	};
 
 	bool is_valid() const { return data.is_valid; }
 
 private:
-	MeshParams mesh_params;
+	CompactMesh::Params mesh_params;
 
 	struct ExtensionData {
 		u32 orig_num_inds = 0;
@@ -128,7 +192,7 @@ private:
 		u32 agent_height = 0;
 		u32 agent_max_jump = 0;
 		u32 agent_max_drop = 0;
-		
+
 		u32 agent_lip = 1000;
 
 	} extension_data;
@@ -223,7 +287,7 @@ public:
 		return _map_id;
 	}
 
-	const MeshParams &get_mesh_params() const { return mesh_params; }
+	const CompactMesh::Params &get_mesh_params() const { return mesh_params; }
 	const PolyExtra &get_poly_extra(u32 p_idx) const { return _polys_extra[p_idx]; }
 	u32 get_baked_agent_radius() const { return extension_data.agent_radius; }
 
