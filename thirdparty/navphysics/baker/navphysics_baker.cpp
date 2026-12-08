@@ -1120,6 +1120,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const i32 min_jump_dy = MAX(post_fallback_y_dev, int_params_floor.max_climb_units / 2);
 	Vector<DropProbe> drop_probes;
 
+	// Make sure the solid grid is ready to take incoming tiles.
+	solid_grid.init(data.tile_dims.x, data.tile_dims.y);
+
 	// 6. Bake tiles.
 	for (i32 y = 0; y < data.tile_dims.y; y++) {
 		for (i32 x = 0; x < data.tile_dims.x; x++) {
@@ -1127,6 +1130,26 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			voxels.clear();
 			_bake_tile(tile, p_indices, q_verts, tri_material_flags);
+
+			// Bake to the solid grid.
+			constexpr u32 CORE_MIN = 32;
+			constexpr u32 CORE_MAX = 160;
+			for (u32 lz = CORE_MIN; lz < CORE_MAX; ++lz) {
+				const u32 gz = static_cast<u32>(y) * 128u + (lz - CORE_MIN);
+				for (u32 lx = CORE_MIN; lx < CORE_MAX; ++lx) {
+					const u32 gx = static_cast<u32>(x) * 128u + (lx - CORE_MIN);
+					const Line &line = voxels.get_line(lz * WIDTH_VOXELS + lx);
+					if (line.spans.is_empty()) {
+						continue;
+					}
+					OpenCell &sc = solid_grid.cells[gz * solid_grid.width + gx];
+					sc.index = solid_grid.spans.size();
+					sc.count = line.spans.size();
+					for (u32 k = 0; k < line.spans.size(); ++k) {
+						solid_grid.spans.push_back({ line.spans[k].y_min, line.spans[k].y_max });
+					}
+				}
+			}
 
 			for (u32 ceiling_run = 0; ceiling_run < 2; ceiling_run++) {
 				const bool is_ceiling = (ceiling_run != 0);

@@ -330,6 +330,32 @@ private:
 		}
 	} data;
 
+	/////////////////////////////////////////////////////
+	// Smaller version of the voxel spans, lifetime longer than each tile, for baking jump links.
+	struct SolidSpan {
+		i32 y_min = 0;
+		i32 y_max = 0;
+	};
+
+	struct SolidGrid {
+		u32 width = 0; // tile_dims.x * 128
+		u32 height = 0; // tile_dims.y * 128
+		Vector<OpenCell> cells; // Reuses { index, count }
+		Vector<SolidSpan> spans;
+
+		void init(i32 p_tiles_x, i32 p_tiles_z) {
+			width = static_cast<u32>(p_tiles_x) * 128u;
+			height = static_cast<u32>(p_tiles_z) * 128u;
+			cells.resize(width * height);
+			spans.clear();
+			for (u32 i = 0; i < cells.size(); ++i) {
+				cells[i].index = 0;
+				cells[i].count = 0;
+			}
+		}
+	} solid_grid;
+	/////////////////////////////////////////////////////
+
 	TriVoxelCache prepare_tri_cache(const IPoint3 p[3], u8 p_tri_flags = TRI_NONE) const;
 	bool overlaps_voxel_fast(const TriVoxelCache &c, u32 vx, u32 vz) const;
 
