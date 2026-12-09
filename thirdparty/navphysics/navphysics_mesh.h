@@ -26,9 +26,15 @@ struct CompactMesh {
 	} params;
 
 	struct DropEdge {
-		uint32_t edge_id = 0;
-		uint32_t first_drop_poly = 0;
-		uint32_t num_drop_polys = 0;
+		u32 edge_id = 0;
+		u32 first_drop_poly = 0;
+		u32 num_drop_polys = 0;
+	};
+	
+	struct JumpEdge {
+		u32 from_edge_id = 0;
+		u32 first_to_edge = 0;
+		u32 num_to_edges = 0;
 	};
 
 	struct Data {
@@ -43,6 +49,8 @@ struct CompactMesh {
 
 	Span<DropEdge> drop_edges;
 	Span<u32> drop_polys;
+	Span<JumpEdge> jump_edges;
+	Span<u32> jump_to_edges;
 };
 
 struct CompactMeshData {
@@ -67,12 +75,16 @@ struct CompactMeshData {
 
 	Vector<CompactMesh::DropEdge> drop_edges;
 	Vector<u32> drop_polys;
+	Vector<CompactMesh::JumpEdge> jump_edges;
+	Vector<u32> jump_to_edges;
 
 	void to_compact_mesh(CompactMesh &r_mesh) const {
 		floor.to_compact_mesh(r_mesh.floor);
 		ceiling.to_compact_mesh(r_mesh.ceiling);
 		r_mesh.drop_edges = drop_edges.span();
 		r_mesh.drop_polys = drop_polys.span();
+		r_mesh.jump_edges = jump_edges.span();
+		r_mesh.jump_to_edges = jump_to_edges.span();
 	}
 };
 
@@ -202,20 +214,23 @@ private:
 	};
 
 	struct InternalJumpUp {
+		u32 from_wall_id = 0;
 		u32 first_jump_wall = 0;
 		u32 num_jump_walls = 0;
 	};
 
 	struct JumpData {
-		Vector<u32> jump_wall_ids;
-		//TVector<u32> jump_poly_ids;
+		Vector<u32> jump_up_wall_ids;
+		Vector<u32> jump_link_wall_ids;
 		Vector<InternalJumpInfo> internal_jump_info;
 		Vector<InternalJumpUp> internal_jump_ups;
+		Vector<CompactMesh::JumpEdge> internal_jump_links;
 		void clear() {
-			jump_wall_ids.clear();
-			//jump_poly_ids.clear();
+			jump_up_wall_ids.clear();
+			jump_link_wall_ids.clear();
 			internal_jump_info.clear();
 			internal_jump_ups.clear();
+			internal_jump_links.clear();
 		}
 
 	} jump_data;
@@ -272,6 +287,7 @@ public:
 		_narrowings.clear();
 		_POIs.clear();
 		drop_data.clear();
+		jump_data.clear();
 		data.is_valid = false;
 	}
 

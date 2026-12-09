@@ -37,8 +37,6 @@ class JumpFinder {
 	// This is to allow jumping onto platforms above a floor, i.e. there are polys ABOVE the current agent floor
 	// which can be jumped onto.
 	void find_jump_ups(Mesh &r_mesh);
-	void prereserve_jump_info(Mesh &r_mesh);
-
 public:
 	void find_jumps(Mesh &r_mesh);
 };

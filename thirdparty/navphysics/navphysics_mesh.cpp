@@ -383,7 +383,7 @@ bool Mesh::try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const I
 
 	// Check each jump wall.
 	for (u32 n = 0; n < j.num_jump_walls; n++) {
-		u32 wall_id = jump_data.jump_wall_ids[j.first_jump_wall + n];
+		u32 wall_id = jump_data.jump_up_wall_ids[j.first_jump_wall + n];
 		const Wall &w = get_wall(wall_id);
 
 		NP_DEV_ASSERT(w.poly_id != UINT32_MAX);
@@ -1182,7 +1182,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	IPoint3 from3 = IPoint3(p_from.x, agent_height, p_from.y);
 
 	for (u32 n = 0; n < info.num_jump_walls; n++) {
-		u32 dest_wall_id = jump_data.jump_wall_ids[info.first_jump_wall + n];
+		u32 dest_wall_id = jump_data.jump_up_wall_ids[info.first_jump_wall + n];
 
 		IPoint3 local_jump_dest = IPoint3::from(jump_dest);
 

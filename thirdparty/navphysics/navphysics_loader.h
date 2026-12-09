@@ -49,20 +49,6 @@ class Loader {
 	static bool _is_editor;
 
 public:
-	/*
-	struct SourceMeshData {
-		const FPoint3 *verts = nullptr;
-		const u32 *indices = nullptr;
-		const u8 *edge_flags = nullptr;
-		const u32 *poly_num_indices = nullptr;
-
-		u32 num_verts = 0;
-		u32 num_indices = 0;
-		u32 num_polys = 0;
-
-		Mesh::MeshParams params;
-	};
-	*/
 
 	struct WorkingMeshData {
 		struct SubMesh {
@@ -87,6 +73,9 @@ public:
 		
 		Span<CompactMesh::DropEdge> drop_edges;
 		Span<u32> drop_polys;
+		
+		Span<CompactMesh::JumpEdge> jump_edges;
+		Span<u32> jump_link_polys;
 
 		// Num indices will be twice the number of connecting walls.
 		struct ConnectionList {

@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 112
+#define NAVPHYSICS_FILE_VERSION 113
 
 namespace NavPhysics {
 
@@ -463,7 +463,7 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_in
 
 bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	const CompactMesh::Data &floor = p_mesh.floor;
-	
+
 	if (!floor.verts.size())
 		return false;
 	if (!floor.indices.size())
@@ -480,7 +480,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	u32 index_count = 0;
 	u32 valid_floor_poly_count = 0;
 	Vector<u32> valid_floor_poly_num_indices;
-	
+
 	u32 num_floor_polys = floor.poly_num_indices.size();
 	valid_floor_poly_num_indices.resize(num_floor_polys);
 
@@ -511,16 +511,14 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 				}
 			}
 
-
 			u32 ind = floor.indices[index_count++];
-			
+
 			NP_DEV_ASSERT(ind < floor.verts.size());
 			const FPoint3 &pt = floor.verts[ind];
 
 			u32 new_ind = find_or_create_vert(r_dest.floor.fverts3, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.floor.inds.push_back(new_ind);
-
 		}
 
 		valid_floor_poly_num_indices[valid_floor_poly_count] = num_inds;
@@ -529,11 +527,11 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 
 	index_count = 0;
 	u32 valid_ceiling_poly_count = 0;
-	
+
 	const CompactMesh::Data &ceiling = p_mesh.ceiling;
-	
+
 	Vector<u32> valid_ceiling_poly_num_indices;
-	
+
 	u32 num_ceiling_polys = ceiling.poly_num_indices.size();
 	valid_ceiling_poly_num_indices.resize(num_ceiling_polys);
 
@@ -549,7 +547,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 
 		for (u32 v = 0; v < num_inds; v++) {
 			u32 ind = ceiling.indices[index_count++];
-			
+
 			NP_DEV_ASSERT(ind < ceiling.verts.size());
 			const FPoint3 &pt = ceiling.verts[ind];
 
@@ -563,13 +561,15 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	}
 
 	bool success = _load_polys(valid_floor_poly_count, valid_floor_poly_num_indices.ptr(), valid_ceiling_poly_count, valid_ceiling_poly_num_indices.ptr(), r_dest);
-	
-	if (success)
-	{
+
+	if (success) {
 		r_dest.drop_data.edges = Vector(p_mesh.drop_edges);
 		r_dest.drop_data.polys = Vector(p_mesh.drop_polys);
+
+		r_dest.jump_data.jump_link_wall_ids = Vector(p_mesh.jump_to_edges);
+		r_dest.jump_data.internal_jump_links = Vector(p_mesh.jump_edges);
 	}
-	
+
 	return success;
 }
 
@@ -1183,10 +1183,13 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 
 	d.agent_radius = p_mesh.extension_data.agent_radius;
 	d.agent_height = p_mesh.extension_data.agent_height;
-	
+
 	d.drop_edges = p_mesh.drop_data.edges.span();
 	d.drop_polys = p_mesh.drop_data.polys.span();
-	
+
+	d.jump_edges = p_mesh.jump_data.internal_jump_links.span();
+	d.jump_link_polys = p_mesh.jump_data.jump_link_wall_ids.span();
+
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
 		const Vector<u32> &src_ids = p_mesh.data.connections[c].wall_ids;
 		u32 count = src_ids.size();
@@ -1217,7 +1220,7 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 	return true;
 }
 
-bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const CompactMesh::Params  &p_params) {
+bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_mesh, const CompactMesh::Params &p_params) {
 	r_mesh.data.is_valid = false;
 
 	// FOURCC?
@@ -1258,15 +1261,21 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.ceiling.num_polys))
 		return false;
-	
+
 	u32 num_drop_edges = 0;
 	u32 num_drop_polys = 0;
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_drop_edges))
 		return false;
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_drop_polys))
 		return false;
-	
-	
+
+	u32 num_jump_edges = 0;
+	u32 num_jump_link_polys = 0;
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_edges))
+		return false;
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_link_polys))
+		return false;
+
 	// 1. Read counts
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, md.connections[c].count))
@@ -1400,14 +1409,13 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		}
 	}
 	log_load("Ceil Polys read OK.");
-	
+
 	// Drop edges / polys.
 	Vector<CompactMesh::DropEdge> drop_edges;
 	drop_edges.resize(num_drop_edges);
 	Vector<u32> drop_polys;
 	drop_polys.resize(num_drop_polys);
-	for (u32 n=0; n<drop_edges.size(); n++)
-	{
+	for (u32 n = 0; n < drop_edges.size(); n++) {
 		CompactMesh::DropEdge &de = drop_edges[n];
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, de.edge_id)) {
 			log("Failed to read drop edge edge_id.");
@@ -1422,15 +1430,39 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 			return false;
 		}
 	}
-	for (u32 n=0; n<drop_polys.size(); n++)
-	{
+	for (u32 n = 0; n < drop_polys.size(); n++) {
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, drop_polys[n])) {
 			log("Failed to read drop poly.");
 			return false;
 		}
 	}
-	
-	
+	// Jump links.
+	Vector<CompactMesh::JumpEdge> jump_edges;
+	jump_edges.resize(num_jump_edges);
+	Vector<u32> jump_link_polys;
+	jump_link_polys.resize(num_jump_link_polys);
+	for (u32 n = 0; n < jump_edges.size(); n++) {
+		CompactMesh::JumpEdge &je = jump_edges[n];
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, je.from_edge_id)) {
+			log("Failed to read jump edge from_edge_id.");
+			return false;
+		}
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, je.first_to_edge)) {
+			log("Failed to read jump edge first_to_edge.");
+			return false;
+		}
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, je.num_to_edges)) {
+			log("Failed to read jump edge num_to_edges.");
+			return false;
+		}
+	}
+	for (u32 n = 0; n < jump_link_polys.size(); n++) {
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, jump_link_polys[n])) {
+			log("Failed to read jump link poly.");
+			return false;
+		}
+	}
+
 	// 2. Read array buffers
 	Vector<u32> temp_wall_ids[(u32)WallConnectionType::WALL_CONN_MAX];
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
@@ -1445,7 +1477,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		}
 		md.connections[c].wall_ids = temp_wall_ids[c].ptr();
 	}
-	
+
 	md.floor.verts = verts.ptr();
 	md.floor.iverts = iverts.ptr();
 	md.floor.indices = inds.ptr();
@@ -1455,9 +1487,12 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	md.ceiling.iverts = ceil_iverts.ptr();
 	md.ceiling.indices = ceil_inds.ptr();
 	md.ceiling.poly_num_indices = ceil_poly_num_inds.ptr();
-	
+
 	md.drop_edges = drop_edges.span();
 	md.drop_polys = drop_polys.span();
+	
+	md.jump_edges = jump_edges.span();
+	md.jump_link_polys = jump_link_polys.span();
 
 	r_mesh.data.is_valid = load_working_data(md, r_mesh);
 
@@ -1500,10 +1535,13 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_u32(_save_data, md.ceiling.num_verts);
 	RawLoader::write_u32(_save_data, md.ceiling.num_indices);
 	RawLoader::write_u32(_save_data, md.ceiling.num_polys);
-	
+
 	RawLoader::write_u32(_save_data, md.drop_edges.size());
 	RawLoader::write_u32(_save_data, md.drop_polys.size());
-	
+
+	RawLoader::write_u32(_save_data, md.jump_edges.size());
+	RawLoader::write_u32(_save_data, md.jump_link_polys.size());
+
 	// 1. Write counts
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
 		RawLoader::write_u32(_save_data, md.connections[c].count);
@@ -1523,20 +1561,29 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 
 	prepare_raw_data_submesh(md.floor);
 	prepare_raw_data_submesh(md.ceiling);
-	
+
 	// Write drop edges and polys.
-	for (u32 n=0; n<md.drop_edges.size(); n++)
-	{
+	for (u32 n = 0; n < md.drop_edges.size(); n++) {
 		const CompactMesh::DropEdge &de = md.drop_edges[n];
 		RawLoader::write_u32(_save_data, de.edge_id);
 		RawLoader::write_u32(_save_data, de.first_drop_poly);
 		RawLoader::write_u32(_save_data, de.num_drop_polys);
 	}
-	for (u32 n=0; n<md.drop_polys.size(); n++)
-	{
+	for (u32 n = 0; n < md.drop_polys.size(); n++) {
 		RawLoader::write_u32(_save_data, md.drop_polys[n]);
 	}
-	
+
+	// Write jump link edges and polys.
+	for (u32 n = 0; n < md.jump_edges.size(); n++) {
+		const CompactMesh::JumpEdge &je = md.jump_edges[n];
+		RawLoader::write_u32(_save_data, je.from_edge_id);
+		RawLoader::write_u32(_save_data, je.first_to_edge);
+		RawLoader::write_u32(_save_data, je.num_to_edges);
+	}
+	for (u32 n = 0; n < md.jump_link_polys.size(); n++) {
+		RawLoader::write_u32(_save_data, md.jump_link_polys[n]);
+	}
+
 	// 2. Write wall IDs
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
 		for (u32 n = 0; n < md.connections[c].count; n++) {
@@ -1630,7 +1677,6 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 		r_mesh.data.lipped_wall_ids[n] = p_data.connections[(u32)WallConnectionType::WALL_CONN_EXTERNAL].wall_ids[n];
 	}
 
-
 	if (!_load_polys(p_data.floor.num_polys, p_data.floor.poly_num_indices, p_data.ceiling.num_polys, p_data.ceiling.poly_num_indices, r_mesh))
 		return false;
 
@@ -1640,11 +1686,15 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 	if (!_is_editor) {
 		r_mesh.ceiling.poly_finder.build(r_mesh, true);
 	}
-	
+
 	// Drop edges / polys.
 	r_mesh.drop_data.edges = Vector(p_data.drop_edges);
 	r_mesh.drop_data.polys = Vector(p_data.drop_polys);
 	
+	// Jump links.
+	r_mesh.jump_data.internal_jump_links = Vector(p_data.jump_edges);
+	r_mesh.jump_data.jump_link_wall_ids = Vector(p_data.jump_link_polys);
+
 	_load(r_mesh);
 
 	extend_mesh(r_mesh);
@@ -1693,7 +1743,7 @@ void Loader::unextend_mesh(Mesh &r_mesh) {
 
 bool Loader::bake_mesh(const CompactMesh &p_source_mesh, Mesh &r_mesh) {
 	r_mesh.clear();
-	
+
 	if (!p_source_mesh.floor.verts.size())
 		return false;
 	if (!p_source_mesh.floor.indices.size())

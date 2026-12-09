@@ -1088,6 +1088,25 @@ bool NPMesh::bake(Node *p_node) {
 			cmesh.drop_polys.push_back(baked_mesh_data_floor.drop_polys[n]);
 		}
 
+		// Jump links.
+		for (uint32_t n = 0; n < baked_mesh_data_floor.jump_links.size(); n++) {
+			const NavPhysics::Baker::JumpLink &jl = baked_mesh_data_floor.jump_links[n];
+
+			NavPhysics::CompactMesh::JumpEdge *je = cmesh.jump_edges.get_last();
+			if (je && (je->from_edge_id != jl.from_poly_vert_idx)) {
+				je = nullptr;
+			}
+			// Create a new jump edge?
+			if (!je) {
+				je = &cmesh.jump_edges.request();
+				je->from_edge_id = jl.from_poly_vert_idx;
+				je->first_to_edge = cmesh.jump_to_edges.size();
+			}
+
+			cmesh.jump_to_edges.push_back(jl.to_poly_vert_idx);
+			je->num_to_edges += 1;
+		}
+
 		// CEILING
 		for (uint32_t p = 0; p < baked_mesh_data_ceiling.polys.size(); p++) {
 			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_ceiling.polys[p];

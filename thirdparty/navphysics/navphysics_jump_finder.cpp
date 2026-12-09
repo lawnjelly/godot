@@ -19,73 +19,6 @@ Mesh::InternalJumpInfo &JumpFinder::get_or_create_internal_jump_info(Mesh &r_mes
 	return r_mesh.jump_data.internal_jump_info[wall.jump_info_id];
 }
 
-void JumpFinder::prereserve_jump_info(Mesh &r_mesh) {
-	r_mesh.jump_data.clear();
-	for (u32 w = 0; w < r_mesh.get_num_walls(); w++) {
-		if (r_mesh.is_link_internal_up_or_down(w)) {
-			r_mesh._walls[w].jump_info_id = r_mesh.jump_data.internal_jump_info.size();
-			r_mesh.jump_data.internal_jump_info.request();
-		}
-	}
-}
-
-void JumpFinder::find_jumps(Mesh &r_mesh) {
-	r_mesh.jump_data.clear();
-	data.clear();
-
-	//prereserve_jump_info(r_mesh);
-
-	for (u32 w = 0; w < r_mesh.get_num_walls(); w++) {
-		r_mesh._walls[w].jump_info_id = UINT32_MAX;
-	}
-
-	data.wall_jump_info.resize(r_mesh.get_num_walls());
-	data.wall_jump_info.fill(UINT32_MAX);
-
-	// Find all walls that are connecting walls.
-	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
-		if (r_mesh.is_link_internal_jump_down(n)) {
-			find_wall_jumps(r_mesh, n);
-		}
-	}
-
-	// Finalize the jumps.
-	for (u32 w = 0; w < data.wall_jump_info.size(); w++) {
-		u32 jump_info_id = data.wall_jump_info[w];
-		if (jump_info_id != UINT32_MAX) {
-			const JumpInfo &source_jump_info = data.jump_infos[jump_info_id];
-			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, w);
-
-			dest_jump_info.first_jump_wall = r_mesh.jump_data.jump_wall_ids.size();
-			dest_jump_info.num_jump_walls = source_jump_info.to_wall_id.size();
-
-			for (u32 n = 0; n < source_jump_info.to_wall_id.size(); n++) {
-				u32 jump_wall_id = source_jump_info.to_wall_id[n];
-				r_mesh.jump_data.jump_wall_ids.push_back(jump_wall_id);
-			}
-
-#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
-			dest_jump_info.first_jump_poly = r_mesh.jump_data.jump_poly_ids.size();
-			dest_jump_info.num_jump_polys = source_jump_info.to_poly_id.size();
-
-			for (u32 n = 0; n < source_jump_info.to_poly_id.size(); n++) {
-				u32 jump_poly_id = source_jump_info.to_poly_id[n];
-				r_mesh.jump_data.jump_poly_ids.push_back(jump_poly_id);
-			}
-#endif
-		}
-	}
-
-	// Drop polys.
-	for (u32 n = 0; n < r_mesh.drop_data.edges.size(); n++) {
-		const CompactMesh::DropEdge &de = r_mesh.drop_data.edges[n];
-		Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
-		dest_jump_info.first_drop_poly = de.first_drop_poly;
-		dest_jump_info.num_drop_polys = de.num_drop_polys;
-	}
-
-	find_jump_ups(r_mesh);
-}
 
 bool JumpFinder::jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, const IPoint2 &p_c, const IPoint2 &p_d, freal p_range) const {
 	// Bandit the float routine, this doesn't need to be super accurate anyway.
@@ -467,19 +400,91 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 						Mesh::InternalJumpUp &j = r_mesh.jump_data.internal_jump_ups.request();
 
 						// Fill it with the wall ID.
-						j.first_jump_wall = r_mesh.jump_data.jump_wall_ids.size();
+						j.first_jump_wall = r_mesh.jump_data.jump_up_wall_ids.size();
 						j.num_jump_walls = 1;
-						r_mesh.jump_data.jump_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.jump_up_wall_ids.push_back(jump_walls[w].wall_id);
 					} else {
 						// There is an existing JumpUp.
 						// Let's add to it.
 						Mesh::InternalJumpUp &j = r_mesh.jump_data.internal_jump_ups[ex.jump_up_id];
 						j.num_jump_walls += 1;
-						r_mesh.jump_data.jump_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.jump_up_wall_ids.push_back(jump_walls[w].wall_id);
 					}
 				}
 			} // for w
 		} // for n
 	}
+	
+	
+	void JumpFinder::find_jumps(Mesh &r_mesh) {
+		//r_mesh.jump_data.clear();
 
+#if 0
+	data.clear();
+
+	for (u32 w = 0; w < r_mesh.get_num_walls(); w++) {
+		r_mesh._walls[w].jump_info_id = UINT32_MAX;
+	}
+
+	data.wall_jump_info.resize(r_mesh.get_num_walls());
+	data.wall_jump_info.fill(UINT32_MAX);
+
+	// Find all walls that are connecting walls.
+	for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
+		if (r_mesh.is_link_internal_jump_down(n)) {
+			find_wall_jumps(r_mesh, n);
+		}
+	}
+
+	// Finalize the jumps.
+	for (u32 w = 0; w < data.wall_jump_info.size(); w++) {
+		u32 jump_info_id = data.wall_jump_info[w];
+		if (jump_info_id != UINT32_MAX) {
+			const JumpInfo &source_jump_info = data.jump_infos[jump_info_id];
+			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, w);
+
+			dest_jump_info.first_jump_wall = r_mesh.jump_data.jump_wall_ids.size();
+			dest_jump_info.num_jump_walls = source_jump_info.to_wall_id.size();
+
+			for (u32 n = 0; n < source_jump_info.to_wall_id.size(); n++) {
+				u32 jump_wall_id = source_jump_info.to_wall_id[n];
+				r_mesh.jump_data.jump_wall_ids.push_back(jump_wall_id);
+			}
+
+#ifdef JUMP_FINDER_USE_OLD_DROP_POLY_METHOD
+			dest_jump_info.first_jump_poly = r_mesh.jump_data.jump_poly_ids.size();
+			dest_jump_info.num_jump_polys = source_jump_info.to_poly_id.size();
+
+			for (u32 n = 0; n < source_jump_info.to_poly_id.size(); n++) {
+				u32 jump_poly_id = source_jump_info.to_poly_id[n];
+				r_mesh.jump_data.jump_poly_ids.push_back(jump_poly_id);
+			}
+#endif
+		}
+	}
+#endif
+		// Jump links.
+		for (u32 n=0; n<r_mesh.jump_data.internal_jump_links.size(); n++)
+		{
+			const CompactMesh::JumpEdge &jump = r_mesh.jump_data.internal_jump_links[n];
+			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, jump.from_edge_id);
+			
+			if (dest_jump_info.num_jump_walls == 0)
+			{
+				dest_jump_info.first_jump_wall = jump.first_to_edge;
+				dest_jump_info.num_jump_walls = jump.num_to_edges;
+			}
+		}
+		
+			   // Drop polys.
+		for (u32 n = 0; n < r_mesh.drop_data.edges.size(); n++) {
+			const CompactMesh::DropEdge &de = r_mesh.drop_data.edges[n];
+			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
+			dest_jump_info.first_drop_poly = de.first_drop_poly;
+			dest_jump_info.num_drop_polys = de.num_drop_polys;
+		}
+		
+		find_jump_ups(r_mesh);
+	}
+	
 } //namespace NavPhysics
