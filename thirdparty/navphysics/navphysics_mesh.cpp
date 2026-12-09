@@ -1144,6 +1144,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	// There are no jump links, can't possibly jump.
 	if (source_wall.jump_info_id == UINT32_MAX) {
+		//u32 link = get_link(p_source_wall_id);
 		return JumpWithinMeshResult::FAILED;
 	}
 

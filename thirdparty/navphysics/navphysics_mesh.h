@@ -217,7 +217,6 @@ private:
 	};
 
 	struct PolyJumpUp {
-		//u32 from_wall_id = 0;
 		u32 first_jump_wall = 0;
 		u32 num_jump_walls = 0;
 	};

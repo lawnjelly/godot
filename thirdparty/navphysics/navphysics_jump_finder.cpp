@@ -466,7 +466,9 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 		// Jump links.
 		for (u32 n=0; n<r_mesh.jump_data.internal_jump_links.size(); n++)
 		{
+			// 2551 source wall.
 			const CompactMesh::JumpEdge &jump = r_mesh.jump_data.internal_jump_links[n];
+			
 			Mesh::EdgeJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, jump.from_edge_id);
 			
 			if (dest_jump_info.num_jump_link_walls == 0)
