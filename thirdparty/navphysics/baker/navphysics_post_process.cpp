@@ -264,12 +264,14 @@ u64 PostProcess::_make_edge_key(u32 p_a, u32 p_b) const {
 	return (static_cast<u64>(p_a) << 32) | static_cast<u64>(p_b);
 }
 
+
 void PostProcess::mark_jump_edges(const Baker *p_baker,
 		Baker::NavMeshData &r_mesh,
 		i32 p_max_jump_height,
 		i32 p_max_drop_height,
 		i32 p_min_jump_height,
-		i32 p_max_xz_dist,
+		i32 p_max_jump_dist,
+		i32 p_max_drop_accept_dist,
 		i32 p_split_margin,
 		i32 p_voxel_size_units,
 		u32 p_max_verts_per_poly,
@@ -280,11 +282,12 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 		i32 p_min_altitude,
 		i32 p_fallback_y_dev,
 		i32 p_min_collapse_len) const {
-	if (p_max_xz_dist <= 0 || r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
+	const i32 search_xz_dist = MAX(p_max_jump_dist, p_max_drop_accept_dist);
+	if (search_xz_dist <= 0 || r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
-
-	// 1. Build directed edge set and clear any flags on internal / tile-seam edges.
+	
+		   // 1. Build directed edge set and clear any flags on internal / tile-seam edges.
 	std::unordered_map<u64, u8> directed_edges;
 	directed_edges.reserve(r_mesh.poly_verts.size());
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -295,7 +298,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			directed_edges[_make_edge_key(u, v)] = 1;
 		}
 	}
-
+	
 	struct BoundaryEdge {
 		u32 poly_idx = 0;
 		u32 edge_idx = 0;
@@ -307,11 +310,11 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 		u64 len = 0;
 		bool is_jump_down = false;
 	};
-
+	
 	Vector<BoundaryEdge> boundary_edges;
 	i32 be_min_x = INT32_MAX, be_max_x = INT32_MIN;
 	i32 be_min_z = INT32_MAX, be_max_z = INT32_MIN;
-
+	
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
 		const Baker::NavPoly &poly = r_mesh.polys[p];
 		for (u32 k = 0; k < poly.num_indices; ++k) {
@@ -322,7 +325,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				r_mesh.poly_verts[idx_pos].edge_flags = Baker::EDGE_NONE;
 				continue;
 			}
-
+			
 			const IPoint3 &A = r_mesh.vertices[u];
 			const IPoint3 &B = r_mesh.vertices[v];
 			const i64 dx = static_cast<i64>(B.x) - A.x;
@@ -331,7 +334,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			if (len_sq == 0) {
 				continue;
 			}
-
+			
 			BoundaryEdge be;
 			be.poly_idx = p;
 			be.edge_idx = k;
@@ -344,33 +347,33 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			be.len_sq = len_sq;
 			be.len = Math::isqrt64(len_sq);
 			be.is_jump_down = (r_mesh.poly_verts[idx_pos].edge_flags & Baker::EDGE_JUMP_DOWN) != 0;
-
+			
 			boundary_edges.push_back(be);
-
+			
 			be_min_x = MIN(be_min_x, MIN(A.x, B.x));
 			be_max_x = MAX(be_max_x, MAX(A.x, B.x));
 			be_min_z = MIN(be_min_z, MIN(A.z, B.z));
 			be_max_z = MAX(be_max_z, MAX(A.z, B.z));
 		}
 	}
-
+	
 	if (boundary_edges.size() < 2) {
 		return;
 	}
-
+	
 	constexpr i32 GRID_DIM = 64;
 	const i64 span_x = MAX(static_cast<i64>(1), static_cast<i64>(be_max_x) - be_min_x + 1);
 	const i64 span_z = MAX(static_cast<i64>(1), static_cast<i64>(be_max_z) - be_min_z + 1);
 	const i64 cell_x = MAX(static_cast<i64>(1), (span_x + GRID_DIM - 1) / GRID_DIM);
 	const i64 cell_z = MAX(static_cast<i64>(1), (span_z + GRID_DIM - 1) / GRID_DIM);
-
+	
 	auto to_cell_x = [&](i64 x) -> i32 {
 		return CLAMP(static_cast<i32>((x - be_min_x) / cell_x), 0, GRID_DIM - 1);
 	};
 	auto to_cell_z = [&](i64 z) -> i32 {
 		return CLAMP(static_cast<i32>((z - be_min_z) / cell_z), 0, GRID_DIM - 1);
 	};
-
+	
 	Vector<Vector<u32>> be_grid;
 	be_grid.resize(GRID_DIM * GRID_DIM);
 	for (u32 i = 0; i < boundary_edges.size(); ++i) {
@@ -385,16 +388,16 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			}
 		}
 	}
-
+	
 	Vector<Vector<Baker::NavPolyVert>> polys;
 	_unpack_polys(r_mesh, polys);
-
+	
 	Vector<Vector<u32>> poly_bes;
 	poly_bes.resize(polys.size());
 	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
 		poly_bes[boundary_edges[bi].poly_idx].push_back(bi);
 	}
-
+	
 	auto compute_split_pt = [&](u32 p_poly, u32 p_edge, u64 p_num, u64 p_den, IPoint3 &r_u, IPoint3 &r_v) -> IPoint3 {
 		const Vector<Baker::NavPolyVert> &poly = polys[p_poly];
 		r_u = r_mesh.vertices[poly[p_edge].vert];
@@ -404,32 +407,32 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				r_u.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(p_num), static_cast<i64>(r_v.y) - r_u.y, p_den)),
 				r_u.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(p_num), static_cast<i64>(r_v.z) - r_u.z, p_den)));
 	};
-
-	// Splits edge `edge_k` of `polys[p_idx]` at rational parameter `t_num / t_den` in (0, 1).
+	
+		   // Splits edge `edge_k` of `polys[p_idx]` at rational parameter `t_num / t_den` in (0, 1).
 	auto split_poly_edge = [&](u32 p_idx, u32 edge_k, u64 t_num, u64 t_den, u32 &out_prefix_edge_k, u32 &out_suffix_poly) {
 		const Vector<Baker::NavPolyVert> &poly = polys[p_idx];
 		const u32 m = poly.size();
 		const u32 k_next = (edge_k + 1) % m;
 		const u32 u = poly[edge_k].vert;
 		const u8 orig_flag = poly[edge_k].edge_flags;
-
+		
 		IPoint3 A, B;
 		const IPoint3 mid_pt = compute_split_pt(p_idx, edge_k, t_num, t_den, A, B);
 		const u32 mid_idx = r_mesh.vertices.size();
 		r_mesh.vertices.push_back(mid_pt);
-
+		
 		u32 best_opp = (edge_k + (m + 1) / 2) % m;
 		bool has_best = false;
 		i64 best_worst_cross = 0;
 		u64 best_worst_l1 = 0;
 		u64 best_worst_l2 = 0;
 		Vector<Baker::NavPolyVert> best_prefix, best_suffix;
-
+		
 		for (u32 cand = 0; cand < m; ++cand) {
 			if (cand == edge_k || cand == k_next) {
 				continue;
 			}
-
+			
 			Vector<Baker::NavPolyVert> cand_prefix;
 			u32 cur = cand;
 			while (cur != edge_k) {
@@ -438,7 +441,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			}
 			cand_prefix.push_back({ u, orig_flag });
 			cand_prefix.push_back({ mid_idx, Baker::EDGE_NONE });
-
+			
 			Vector<Baker::NavPolyVert> cand_suffix;
 			cand_suffix.push_back({ mid_idx, orig_flag });
 			cur = k_next;
@@ -447,7 +450,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				cur = (cur + 1) % m;
 			}
 			cand_suffix.push_back({ poly[cand].vert, Baker::EDGE_NONE });
-
+			
 			PolyGeom::MetricsXZ m1, m2;
 			_calc_poly_metrics_xz(cand_prefix, r_mesh.vertices, m1);
 			_calc_poly_metrics_xz(cand_suffix, r_mesh.vertices, m2);
@@ -455,14 +458,14 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 					m1.area2 <= 0 || m2.area2 <= 0) {
 				continue;
 			}
-
+			
 			const bool use_m1 = Math::compare_sin_turn(
 										m1.min_sin_cross, m1.min_sin_len1_sq, m1.min_sin_len2_sq,
 										m2.min_sin_cross, m2.min_sin_len1_sq, m2.min_sin_len2_sq) <= 0;
 			const i64 wc = use_m1 ? m1.min_sin_cross : m2.min_sin_cross;
 			const u64 wl1 = use_m1 ? m1.min_sin_len1_sq : m2.min_sin_len1_sq;
 			const u64 wl2 = use_m1 ? m1.min_sin_len2_sq : m2.min_sin_len2_sq;
-
+			
 			if (!has_best || Math::compare_sin_turn(wc, wl1, wl2, best_worst_cross, best_worst_l1, best_worst_l2) > 0) {
 				has_best = true;
 				best_worst_cross = wc;
@@ -473,7 +476,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				best_suffix = cand_suffix;
 			}
 		}
-
+		
 		if (best_prefix.is_empty()) {
 			u32 cur = best_opp;
 			while (cur != edge_k) {
@@ -482,7 +485,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			}
 			best_prefix.push_back({ u, orig_flag });
 			best_prefix.push_back({ mid_idx, Baker::EDGE_NONE });
-
+			
 			best_suffix.push_back({ mid_idx, orig_flag });
 			cur = k_next;
 			while (cur != best_opp) {
@@ -491,12 +494,12 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			}
 			best_suffix.push_back({ poly[best_opp].vert, Baker::EDGE_NONE });
 		}
-
+		
 		polys[p_idx] = best_prefix;
 		out_prefix_edge_k = best_prefix.size() - 2;
 		out_suffix_poly = polys.size();
 		polys.push_back(best_suffix);
-
+		
 		Vector<u32> new_prefix_bes;
 		Vector<u32> new_suffix_bes;
 		const Vector<u32> &old_bes = poly_bes[p_idx];
@@ -509,7 +512,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			if (orig_k == edge_k) {
 				continue;
 			}
-
+			
 			bool mapped = false;
 			u32 cur = best_opp;
 			u32 new_idx = 0;
@@ -542,7 +545,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 		poly_bes[p_idx] = new_prefix_bes;
 		poly_bes.push_back(new_suffix_bes);
 	};
-
+	
 	struct Interval {
 		u64 d0 = 0;
 		u64 d1 = 0;
@@ -551,27 +554,29 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			return d0 < o.d0;
 		}
 	};
-
+	
 	const i64 min_back_dist = -static_cast<i64>(p_voxel_size_units);
 	const u64 min_jump_edge_len = static_cast<u64>(MAX(p_voxel_size_units, 1));
 	const u64 min_jump_edge_len_sq = min_jump_edge_len * min_jump_edge_len;
-	const u64 max_xz_dist_sq = static_cast<u64>(p_max_xz_dist) * static_cast<u64>(p_max_xz_dist);
+	const u64 search_xz_dist_sq = static_cast<u64>(search_xz_dist) * static_cast<u64>(search_xz_dist);
+	const u64 max_jump_dist_sq = (p_max_jump_dist > 0) ? (static_cast<u64>(p_max_jump_dist) * static_cast<u64>(p_max_jump_dist)) : 0;
+	const u64 max_drop_accept_dist_sq = (p_max_drop_accept_dist > 0) ? (static_cast<u64>(p_max_drop_accept_dist) * static_cast<u64>(p_max_drop_accept_dist)) : 0;
 	Vector<Interval> intervals;
 	Vector<u32> tested_u;
-
+	
 	for (u32 bi = 0; bi < boundary_edges.size(); ++bi) {
 		const BoundaryEdge &L = boundary_edges[bi];
 		intervals.clear();
 		tested_u.clear();
-
-		const i64 max_band = static_cast<i64>(p_max_xz_dist) * static_cast<i64>(L.len);
+		
+		const i64 max_band = static_cast<i64>(search_xz_dist) * static_cast<i64>(L.len);
 		const i64 min_band = min_back_dist * static_cast<i64>(L.len);
-
-		const i32 gx0 = to_cell_x(static_cast<i64>(MIN(L.a.x, L.b.x)) - p_max_xz_dist);
-		const i32 gx1 = to_cell_x(static_cast<i64>(MAX(L.a.x, L.b.x)) + p_max_xz_dist);
-		const i32 gz0 = to_cell_z(static_cast<i64>(MIN(L.a.z, L.b.z)) - p_max_xz_dist);
-		const i32 gz1 = to_cell_z(static_cast<i64>(MAX(L.a.z, L.b.z)) + p_max_xz_dist);
-
+		
+		const i32 gx0 = to_cell_x(static_cast<i64>(MIN(L.a.x, L.b.x)) - search_xz_dist);
+		const i32 gx1 = to_cell_x(static_cast<i64>(MAX(L.a.x, L.b.x)) + search_xz_dist);
+		const i32 gz0 = to_cell_z(static_cast<i64>(MIN(L.a.z, L.b.z)) - search_xz_dist);
+		const i32 gz1 = to_cell_z(static_cast<i64>(MAX(L.a.z, L.b.z)) + search_xz_dist);
+		
 		for (i32 gz = gz0; gz <= gz1; ++gz) {
 			for (i32 gx = gx0; gx <= gx1; ++gx) {
 				const Vector<u32> &cell = be_grid[gz * GRID_DIM + gx];
@@ -580,7 +585,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 					if (uj == bi) {
 						continue;
 					}
-
+					
 					bool already_tested = false;
 					for (u32 ti = 0; ti < tested_u.size(); ++ti) {
 						if (tested_u[ti] == uj) {
@@ -592,13 +597,13 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 						continue;
 					}
 					tested_u.push_back(uj);
-
+					
 					const BoundaryEdge &U = boundary_edges[uj];
 					if (U.poly_idx == L.poly_idx) {
 						continue;
 					}
-
-					// 1. Facing check: outward normals point roughly opposite (dot / (|nL|*|nU|) < -0.3).
+					
+						   // 1. Facing check: outward normals point roughly opposite (dot / (|nL|*|nU|) < -0.3).
 					const i64 ndot = L.nx * U.nx + L.nz * U.nz;
 					if (ndot >= 0) {
 						continue;
@@ -609,13 +614,13 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 								Math::U128::mul_u64(L.len_sq, U.len_sq), Math::U128::from_u64(9)) <= 0) {
 						continue;
 					}
-
-					// 2. Clip U (C -> D) to signed-distance band [min_band, max_band] in front of L (in Q30).
+					
+						   // 2. Clip U (C -> D) to signed-distance band [min_band, max_band] in front of L (in Q30).
 					const i64 dC = (static_cast<i64>(U.a.x) - L.a.x) * L.nx + (static_cast<i64>(U.a.z) - L.a.z) * L.nz;
 					const i64 dD = (static_cast<i64>(U.b.x) - L.a.x) * L.nx + (static_cast<i64>(U.b.z) - L.a.z) * L.nz;
 					i64 t0_q30 = 0;
 					i64 t1_q30 = static_cast<i64>(Math::NP_Q30_ONE);
-
+					
 					auto clip_band = [&](i64 d0, i64 d1, i64 bound, bool keep_less) -> bool {
 						const bool in0 = keep_less ? (d0 <= bound) : (d0 >= bound);
 						const bool in1 = keep_less ? (d1 <= bound) : (d1 >= bound);
@@ -639,16 +644,16 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 						}
 						return t0_q30 <= t1_q30;
 					};
-
+					
 					if (!clip_band(dC, dD, max_band, true) || !clip_band(dC, dD, min_band, false)) {
 						continue;
 					}
-
-					// 3. Project clipped U segment onto L's tangent [0, L.len_sq].
+					
+						   // 3. Project clipped U segment onto L's tangent [0, L.len_sq].
 					const i64 u_dx = static_cast<i64>(U.b.x) - U.a.x;
 					const i64 u_dy = static_cast<i64>(U.b.y) - U.a.y;
 					const i64 u_dz = static_cast<i64>(U.b.z) - U.a.z;
-
+					
 					const IPoint3 C_clip(
 							U.a.x + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dx, Math::NP_Q30_ONE)),
 							U.a.y + static_cast<i32>(_round_div_s128_i64(t0_q30, u_dy, Math::NP_Q30_ONE)),
@@ -657,10 +662,10 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 							U.a.x + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dx, Math::NP_Q30_ONE)),
 							U.a.y + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dy, Math::NP_Q30_ONE)),
 							U.a.z + static_cast<i32>(_round_div_s128_i64(t1_q30, u_dz, Math::NP_Q30_ONE)));
-
+					
 					const i64 dotC = (static_cast<i64>(C_clip.x) - L.a.x) * L.dx + (static_cast<i64>(C_clip.z) - L.a.z) * L.dz;
 					const i64 dotD = (static_cast<i64>(D_clip.x) - L.a.x) * L.dx + (static_cast<i64>(D_clip.z) - L.a.z) * L.dz;
-
+					
 					const i64 raw0 = MIN(dotC, dotD);
 					const i64 raw1 = MAX(dotC, dotD);
 					if (raw1 <= 0 || raw0 >= static_cast<i64>(L.len_sq)) {
@@ -675,14 +680,14 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 					if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
 						continue;
 					}
-
-					// 4. Height check & solid voxel occlusion check at the overlapping midpoint.
+					
+						   // 4. Height check & solid voxel occlusion check at the overlapping midpoint.
 					const u64 d_mid = d0 + (span_d >> 1);
 					const IPoint3 ptL(
 							L.a.x + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.x) - L.a.x, L.len_sq)),
 							L.a.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.y) - L.a.y, L.len_sq)),
 							L.a.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(L.b.z) - L.a.z, L.len_sq)));
-
+					
 					const u64 u_dot_span = static_cast<u64>(raw1 - raw0);
 					const i64 u_num_s = (dotD >= dotC) ? (static_cast<i64>(d_mid) - dotC) : (dotC - static_cast<i64>(d_mid));
 					const u64 u_num = static_cast<u64>(MAX(static_cast<i64>(0), u_num_s));
@@ -690,46 +695,50 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 							C_clip.x + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.x) - C_clip.x, u_dot_span)),
 							C_clip.y + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.y) - C_clip.y, u_dot_span)),
 							C_clip.z + static_cast<i32>(_round_div_s128_i64(static_cast<i64>(u_num), static_cast<i64>(D_clip.z) - C_clip.z, u_dot_span)));
-
-					if (IPoint3::dist_sq_xz(ptL, ptU) > max_xz_dist_sq) {
+					
+					const u64 dist_sq = IPoint3::dist_sq_xz(ptL, ptU);
+					if (dist_sq > search_xz_dist_sq) {
 						continue;
 					}
-
+					
+					const bool in_jump_dist = (p_max_jump_dist > 0) && (dist_sq <= max_jump_dist_sq);
+					const bool in_accept_dist = (p_max_drop_accept_dist > 0) && (dist_sq <= max_drop_accept_dist_sq);
+					
 					const i64 dy = static_cast<i64>(ptU.y) - ptL.y;
 					u8 flags = 0;
-
+					
 					if (dy > p_min_jump_height) {
-						if (U.is_jump_down && (p_max_drop_height <= 0 || dy <= p_max_drop_height)) {
+						if (in_accept_dist && U.is_jump_down && (p_max_drop_height <= 0 || dy <= p_max_drop_height)) {
 							flags |= Baker::EDGE_JUMP_ACCEPT;
 						}
-						if (p_max_jump_height > 0 && dy <= p_max_jump_height) {
+						if (in_jump_dist && p_max_jump_height > 0 && dy <= p_max_jump_height) {
 							flags |= Baker::EDGE_JUMP_UP;
 						}
 					} else if (dy < -p_min_jump_height) {
-						if (p_max_drop_height <= 0 || (-dy) <= p_max_drop_height) {
+						if (in_jump_dist && (p_max_drop_height <= 0 || (-dy) <= p_max_drop_height)) {
 							flags |= Baker::EDGE_JUMP_CROSS;
 						}
-					} else {
+					} else if (in_jump_dist) {
 						flags |= Baker::EDGE_JUMP_CROSS;
 					}
-
+					
 					if (flags == 0) {
 						continue;
 					}
-
+					
 					if (p_baker != nullptr && !JumpLinks::is_corridor_clear(*p_baker, ptL, ptU)) {
 						continue;
 					}
-
+					
 					intervals.push_back({ d0, d1, flags });
 				}
 			}
 		}
-
+		
 		if (intervals.is_empty()) {
 			continue;
 		}
-
+		
 		intervals.sort();
 		const u64 merge_gap_d = static_cast<u64>(MAX(0, p_split_margin)) * L.len;
 		Vector<Interval> merged;
@@ -743,16 +752,16 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				merged.push_back(intervals[i]);
 			}
 		}
-
-		// Apply splits from highest d1 down to lowest d0 so prefix tracking stays exact.
+		
+			   // Apply splits from highest d1 down to lowest d0 so prefix tracking stays exact.
 		u32 cur_poly = L.poly_idx;
 		u32 cur_edge = L.edge_idx;
 		u64 scale_d = L.len_sq;
-
+		
 		for (u32 mi = merged.size(); mi > 0; --mi) {
 			u64 d0 = merged[mi - 1].d0;
 			u64 d1 = merged[mi - 1].d1;
-
+			
 			if (d0 <= merge_gap_d) {
 				d0 = 0;
 			}
@@ -766,10 +775,10 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 			if (Math::U128::mul_u64(span_d, span_d) < Math::U128::mul_u64(min_jump_edge_len_sq, L.len_sq)) {
 				continue;
 			}
-
+			
 			u32 jump_poly = cur_poly;
 			u32 jump_edge = cur_edge;
-
+			
 			if (d1 < scale_d) {
 				IPoint3 ea, eb;
 				const IPoint3 mid1 = compute_split_pt(cur_poly, cur_edge, d1, scale_d, ea, eb);
@@ -784,7 +793,7 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 				jump_poly = cur_poly;
 				jump_edge = cur_edge;
 			}
-
+			
 			if (d0 > 0) {
 				IPoint3 ea, eb;
 				const IPoint3 mid0 = compute_split_pt(cur_poly, cur_edge, d0, scale_d, ea, eb);
@@ -799,13 +808,13 @@ void PostProcess::mark_jump_edges(const Baker *p_baker,
 					jump_edge = 0;
 				}
 			}
-
+			
 			polys[jump_poly][jump_edge].edge_flags |= merged[mi - 1].flags;
 		}
 	}
-
+	
 	_pack_polys(polys, r_mesh);
-
+	
 	enforce_strict_convexity(r_mesh, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 	if (p_max_verts_per_poly >= 3) {
 		cap_poly_vertices(r_mesh, p_max_verts_per_poly, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
