@@ -175,6 +175,63 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 		u8 edge_flags = 0;
 	};
 
+	constexpr u8 SOURCE_JUMP_FLAG = Baker::EDGE_JUMP_DOWN | Baker::EDGE_JUMP_UP | Baker::EDGE_JUMP_CROSS;
+	Vector<JumpEdge> edges;
+	bool has_source_edge = false;
+
+	i32 min_x = INT32_MAX, max_x = INT32_MIN;
+	i32 min_z = INT32_MAX, max_z = INT32_MIN;
+
+	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
+		const Baker::NavPoly &poly = r_mesh.polys[p];
+		for (u32 k = 0; k < poly.num_indices; ++k) {
+			const u32 pv_idx = poly.first_index + k;
+			const Baker::NavPolyVert &pv = r_mesh.poly_verts[pv_idx];
+			const u32 u = pv.vert;
+			const u32 v = r_mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert;
+			if (directed_edges.count(make_edge_key(v, u)) != 0) {
+				continue;
+			}
+
+			const IPoint3 &A = r_mesh.vertices[u];
+			const IPoint3 &B = r_mesh.vertices[v];
+			const i64 dx = static_cast<i64>(B.x) - A.x;
+			const i64 dz = static_cast<i64>(B.z) - A.z;
+			const u64 len_sq = static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz);
+			if (len_sq == 0) {
+				continue;
+			}
+
+			if ((pv.edge_flags & SOURCE_JUMP_FLAG) != 0) {
+				has_source_edge = true;
+			}
+
+			JumpEdge je;
+			je.poly_vert_idx = pv_idx;
+			je.poly_idx = p;
+			je.a = A;
+			je.b = B;
+			je.dx = dx;
+			je.dz = dz;
+			je.nx = dz;
+			je.nz = -dx;
+			je.len_sq = len_sq;
+			je.len = Math::isqrt64(len_sq);
+			je.edge_flags = pv.edge_flags;
+			edges.push_back(je);
+
+			min_x = MIN(min_x, MIN(A.x, B.x));
+			max_x = MAX(max_x, MAX(A.x, B.x));
+			min_z = MIN(min_z, MIN(A.z, B.z));
+			max_z = MAX(max_z, MAX(A.z, B.z));
+		}
+	}
+
+	if (!has_source_edge || edges.size() < 2) {
+		return;
+	}
+
+#if 0
 	constexpr u8 ANY_JUMP_FLAG = Baker::EDGE_JUMP_DOWN | Baker::EDGE_JUMP_UP | Baker::EDGE_JUMP_ACCEPT | Baker::EDGE_JUMP_CROSS;
 	Vector<JumpEdge> edges;
 
@@ -228,6 +285,7 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 	if (edges.size() < 2) {
 		return;
 	}
+#endif
 
 	constexpr i32 GRID_DIM = 64;
 	const i64 span_x = MAX(static_cast<i64>(1), static_cast<i64>(max_x) - min_x + 1);
@@ -278,6 +336,10 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 
 	for (u32 ai = 0; ai < edges.size(); ++ai) {
 		const JumpEdge &A = edges[ai];
+
+		if ((A.edge_flags & SOURCE_JUMP_FLAG) == 0) {
+			continue;
+		}
 		const i64 max_band = max_dist * static_cast<i64>(A.len);
 		const i64 min_band = min_back_dist * static_cast<i64>(A.len);
 
