@@ -1186,17 +1186,5 @@ bool NPMesh::bake_load(const NavPhysics::CompactMeshData &p_source) {
 
 	loader.bake_mesh(cmesh, *mesh);
 
-	// Load the jump polys.
-	//	for (u32 n=0; n<p_navmesh.edges.size(); n++)
-	//	{
-	//		const BakedMeshData::Edge &edge = p_navmesh.edges[n];
-	//		if (edge.num_drop_polys)
-	//		{
-	//			NP_DEV_ASSERT(mesh->_walls[n].jump_info_id != UINT32_MAX);
-	//			Mesh::InternalJumpInfo &dest_jump_info = mesh->jump_data.internal_jump_info[r_mesh._walls[w].jump_info_id];
-
-	//		}
-	//	}
-
 	return true;
 }

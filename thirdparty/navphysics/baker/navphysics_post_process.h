@@ -60,7 +60,7 @@ public:
 			i32 p_min_altitude = 1,
 			i32 p_fallback_y_dev = 1,
 			i32 p_min_collapse_len = 1) const;
-	
+
 	void remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps = 1, i32 p_y_eps = 1) const;
 	void enforce_strict_convexity(Baker::NavMeshData &r_mesh, u32 p_min_sin_sq_q30 = 1074U,
 			i32 p_min_edge_len = 1, i32 p_min_altitude = 1) const;

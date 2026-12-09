@@ -64,7 +64,8 @@ bool JumpLinks::is_corridor_clear(const Baker &p_baker, const IPoint3 &p_from, c
 	const i64 ox = p_baker.data.grid_origin_xz.x;
 	const i64 oz = p_baker.data.grid_origin_xz.y;
 
-	const i64 floor_tol = static_cast<i64>(p_baker.int_params_floor.wall_eps_units) + p_baker.int_params_floor.max_y_deviation_units;
+	const i64 raw_tol = static_cast<i64>(p_baker.int_params_floor.wall_eps_units) + 2 * static_cast<i64>(p_baker.int_params_floor.max_y_deviation_units);
+	const i64 floor_tol = MIN(raw_tol, MAX(static_cast<i64>(1), static_cast<i64>(p_baker.int_params_floor.agent_height_units) / 2));
 	const i64 y_hi = MAX(static_cast<i64>(p_from.y), static_cast<i64>(p_to.y));
 	const i64 body_min = y_hi + floor_tol;
 	const i64 body_max = y_hi + p_baker.int_params_floor.agent_height_units;
@@ -231,62 +232,6 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 		return;
 	}
 
-#if 0
-	constexpr u8 ANY_JUMP_FLAG = Baker::EDGE_JUMP_DOWN | Baker::EDGE_JUMP_UP | Baker::EDGE_JUMP_ACCEPT | Baker::EDGE_JUMP_CROSS;
-	Vector<JumpEdge> edges;
-
-	i32 min_x = INT32_MAX, max_x = INT32_MIN;
-	i32 min_z = INT32_MAX, max_z = INT32_MIN;
-
-	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
-		const Baker::NavPoly &poly = r_mesh.polys[p];
-		for (u32 k = 0; k < poly.num_indices; ++k) {
-			const u32 pv_idx = poly.first_index + k;
-			const Baker::NavPolyVert &pv = r_mesh.poly_verts[pv_idx];
-			if ((pv.edge_flags & ANY_JUMP_FLAG) == 0) {
-				continue;
-			}
-			const u32 u = pv.vert;
-			const u32 v = r_mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert;
-			if (directed_edges.count(make_edge_key(v, u)) != 0) {
-				continue;
-			}
-
-			const IPoint3 &A = r_mesh.vertices[u];
-			const IPoint3 &B = r_mesh.vertices[v];
-			const i64 dx = static_cast<i64>(B.x) - A.x;
-			const i64 dz = static_cast<i64>(B.z) - A.z;
-			const u64 len_sq = static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz);
-			if (len_sq == 0) {
-				continue;
-			}
-
-			JumpEdge je;
-			je.poly_vert_idx = pv_idx;
-			je.poly_idx = p;
-			je.a = A;
-			je.b = B;
-			je.dx = dx;
-			je.dz = dz;
-			je.nx = dz;
-			je.nz = -dx;
-			je.len_sq = len_sq;
-			je.len = Math::isqrt64(len_sq);
-			je.edge_flags = pv.edge_flags;
-			edges.push_back(je);
-
-			min_x = MIN(min_x, MIN(A.x, B.x));
-			max_x = MAX(max_x, MAX(A.x, B.x));
-			min_z = MIN(min_z, MIN(A.z, B.z));
-			max_z = MAX(max_z, MAX(A.z, B.z));
-		}
-	}
-
-	if (edges.size() < 2) {
-		return;
-	}
-#endif
-
 	constexpr i32 GRID_DIM = 64;
 	const i64 span_x = MAX(static_cast<i64>(1), static_cast<i64>(max_x) - min_x + 1);
 	const i64 span_z = MAX(static_cast<i64>(1), static_cast<i64>(max_z) - min_z + 1);
@@ -330,16 +275,17 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 	const i64 min_back_dist = -static_cast<i64>(p_ip.voxel_size_units);
 	const u64 min_jump_edge_len = static_cast<u64>(MAX(p_ip.voxel_size_units, 1));
 	const u64 min_jump_edge_len_sq = min_jump_edge_len * min_jump_edge_len;
+	const u64 step_len = static_cast<u64>(MAX(p_ip.voxel_size_units * 2, MAX(1, p_ip.agent_radius_units / 2)));
 
 	Vector<u32> tested_targets;
 	Vector<SortableJumpLink> collected;
 
 	for (u32 ai = 0; ai < edges.size(); ++ai) {
 		const JumpEdge &A = edges[ai];
-
 		if ((A.edge_flags & SOURCE_JUMP_FLAG) == 0) {
 			continue;
 		}
+
 		const i64 max_band = max_dist * static_cast<i64>(A.len);
 		const i64 min_band = min_back_dist * static_cast<i64>(A.len);
 
@@ -454,45 +400,62 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 						continue;
 					}
 
-					// 4. Compute matching midpoint pair (ptA, ptB) within the overlap.
-					const u64 d_mid = d0 + (span_d >> 1);
-					const IPoint3 ptA(
-							A.a.x + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(A.b.x) - A.a.x, A.len_sq)),
-							A.a.y + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(A.b.y) - A.a.y, A.len_sq)),
-							A.a.z + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(d_mid), static_cast<i64>(A.b.z) - A.a.z, A.len_sq)));
-
+					// 4-6. Test midpoint first, falling back to multi-sampling along [d0, d1] if blocked.
 					const u64 b_dot_span = static_cast<u64>(raw1 - raw0);
-					const i64 b_num_s = (dotD >= dotC) ? (static_cast<i64>(d_mid) - dotC) : (dotC - static_cast<i64>(d_mid));
-					const u64 b_num = static_cast<u64>(MAX(static_cast<i64>(0), b_num_s));
+					auto test_sample = [&](u64 p_d_mid, u8 &r_link_flags) -> bool {
+						const IPoint3 ptA(
+								A.a.x + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(p_d_mid), static_cast<i64>(A.b.x) - A.a.x, A.len_sq)),
+								A.a.y + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(p_d_mid), static_cast<i64>(A.b.y) - A.a.y, A.len_sq)),
+								A.a.z + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(p_d_mid), static_cast<i64>(A.b.z) - A.a.z, A.len_sq)));
 
-					const IPoint3 ptB(
-							C_clip.x + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.x) - C_clip.x, b_dot_span)),
-							C_clip.y + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.y) - C_clip.y, b_dot_span)),
-							C_clip.z + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.z) - C_clip.z, b_dot_span)));
+						const i64 b_num_s = (dotD >= dotC) ? (static_cast<i64>(p_d_mid) - dotC) : (dotC - static_cast<i64>(p_d_mid));
+						const u64 b_num = static_cast<u64>(MAX(static_cast<i64>(0), b_num_s));
 
-					if (IPoint3::dist_sq_xz(ptA, ptB) > max_dist_sq) {
-						continue;
-					}
+						const IPoint3 ptB(
+								C_clip.x + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.x) - C_clip.x, b_dot_span)),
+								C_clip.y + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.y) - C_clip.y, b_dot_span)),
+								C_clip.z + static_cast<i32>(_jump_round_div_s128_i64(static_cast<i64>(b_num), static_cast<i64>(D_clip.z) - C_clip.z, b_dot_span)));
 
-					// 5. Vertical jump/drop/cross validation.
-					const i64 dy = static_cast<i64>(ptB.y) - ptA.y;
+						if (IPoint3::dist_sq_xz(ptA, ptB) > max_dist_sq) {
+							return false;
+						}
+
+						const i64 dy = static_cast<i64>(ptB.y) - ptA.y;
+						if (dy > p_min_jump_dy) {
+							if (p_ip.max_jump_height_units <= 0 || dy > p_ip.max_jump_height_units) {
+								return false;
+							}
+							r_link_flags = Baker::EDGE_JUMP_UP;
+						} else if (dy < -p_min_jump_dy) {
+							if (p_ip.max_drop_height_units > 0 && (-dy) > p_ip.max_drop_height_units) {
+								return false;
+							}
+							r_link_flags = Baker::EDGE_JUMP_DOWN;
+						} else {
+							r_link_flags = Baker::EDGE_JUMP_CROSS;
+						}
+
+						return is_corridor_clear(p_baker, ptA, ptB);
+					};
+
 					u8 link_flags = 0;
-					if (dy > p_min_jump_dy) {
-						if (p_ip.max_jump_height_units <= 0 || dy > p_ip.max_jump_height_units) {
-							continue;
+					bool passed = test_sample(d0 + (span_d >> 1), link_flags);
+					if (!passed) {
+						const u64 overlap_len = span_d / MAX(A.len, static_cast<u64>(1));
+						const u32 num_samples = static_cast<u32>(CLAMP((overlap_len + step_len - 1) / step_len, static_cast<u64>(1), static_cast<u64>(256)));
+						if (num_samples > 1) {
+							for (u32 si = 0; si < num_samples; ++si) {
+								const u64 s0 = d0 + Math::_div_u128_u64(Math::U128::mul_u64(span_d, static_cast<u64>(si)), static_cast<u64>(num_samples));
+								const u64 s1 = (si + 1 == num_samples) ? d1 : (d0 + Math::_div_u128_u64(Math::U128::mul_u64(span_d, static_cast<u64>(si + 1)), static_cast<u64>(num_samples)));
+								if (s1 > s0 && test_sample(s0 + ((s1 - s0) >> 1), link_flags)) {
+									passed = true;
+									break;
+								}
+							}
 						}
-						link_flags = Baker::EDGE_JUMP_UP;
-					} else if (dy < -p_min_jump_dy) {
-						if (p_ip.max_drop_height_units > 0 && (-dy) > p_ip.max_drop_height_units) {
-							continue;
-						}
-						link_flags = Baker::EDGE_JUMP_DOWN;
-					} else {
-						link_flags = Baker::EDGE_JUMP_CROSS;
 					}
 
-					// 6. Solid voxel occlusion check between ptA and ptB.
-					if (!is_corridor_clear(p_baker, ptA, ptB)) {
+					if (!passed) {
 						continue;
 					}
 
@@ -518,5 +481,4 @@ void JumpLinks::resolve_jump_links(const Baker &p_baker, const Baker::IntParamet
 		r_mesh.jump_links[i] = collected[i].link;
 	}
 }
-
 } // namespace NavPhysics
