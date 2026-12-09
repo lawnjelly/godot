@@ -8,15 +8,15 @@
 
 namespace NavPhysics {
 
-Mesh::InternalJumpInfo &JumpFinder::get_or_create_internal_jump_info(Mesh &r_mesh, u32 p_wall_id) const {
+Mesh::EdgeJumpInfo &JumpFinder::get_or_create_internal_jump_info(Mesh &r_mesh, u32 p_wall_id) const {
 	Wall &wall = r_mesh._walls[p_wall_id];
 
 	if (wall.jump_info_id == UINT32_MAX) {
-		wall.jump_info_id = r_mesh.jump_data.internal_jump_info.size();
-		r_mesh.jump_data.internal_jump_info.request();
+		wall.jump_info_id = r_mesh.jump_data.edge_jump_info.size();
+		r_mesh.jump_data.edge_jump_info.request();
 	}
 
-	return r_mesh.jump_data.internal_jump_info[wall.jump_info_id];
+	return r_mesh.jump_data.edge_jump_info[wall.jump_info_id];
 }
 
 
@@ -379,7 +379,7 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 					if (jump_info_id == UINT32_MAX) {
 						continue;
 					}
-					const Mesh::InternalJumpInfo &jump_info = r_mesh.jump_data.internal_jump_info[jump_info_id];
+					const Mesh::EdgeJumpInfo &jump_info = r_mesh.jump_data.edge_jump_info[jump_info_id];
 
 					bool found = false;
 					for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
@@ -396,19 +396,19 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 					// First.
 					if (ex.jump_up_id == UINT32_MAX) {
 						// Create a new "JumpUp"
-						ex.jump_up_id = r_mesh.jump_data.internal_jump_ups.size();
-						Mesh::InternalJumpUp &j = r_mesh.jump_data.internal_jump_ups.request();
+						ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
+						Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
 
 						// Fill it with the wall ID.
-						j.first_jump_wall = r_mesh.jump_data.jump_up_wall_ids.size();
+						j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
 						j.num_jump_walls = 1;
-						r_mesh.jump_data.jump_up_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_walls[w].wall_id);
 					} else {
 						// There is an existing JumpUp.
 						// Let's add to it.
-						Mesh::InternalJumpUp &j = r_mesh.jump_data.internal_jump_ups[ex.jump_up_id];
+						Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
 						j.num_jump_walls += 1;
-						r_mesh.jump_data.jump_up_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_walls[w].wall_id);
 					}
 				}
 			} // for w
@@ -467,19 +467,19 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 		for (u32 n=0; n<r_mesh.jump_data.internal_jump_links.size(); n++)
 		{
 			const CompactMesh::JumpEdge &jump = r_mesh.jump_data.internal_jump_links[n];
-			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, jump.from_edge_id);
+			Mesh::EdgeJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, jump.from_edge_id);
 			
-			if (dest_jump_info.num_jump_walls == 0)
+			if (dest_jump_info.num_jump_link_walls == 0)
 			{
-				dest_jump_info.first_jump_wall = jump.first_to_edge;
-				dest_jump_info.num_jump_walls = jump.num_to_edges;
+				dest_jump_info.first_jump_link_wall = jump.first_to_edge;
+				dest_jump_info.num_jump_link_walls = jump.num_to_edges;
 			}
 		}
 		
 			   // Drop polys.
 		for (u32 n = 0; n < r_mesh.drop_data.edges.size(); n++) {
 			const CompactMesh::DropEdge &de = r_mesh.drop_data.edges[n];
-			Mesh::InternalJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
+			Mesh::EdgeJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
 			dest_jump_info.first_drop_poly = de.first_drop_poly;
 			dest_jump_info.num_drop_polys = de.num_drop_polys;
 		}

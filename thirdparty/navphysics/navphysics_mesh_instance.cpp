@@ -1143,7 +1143,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 	// See if we have jumped to a part of the mesh ABOVE the ceiling via an internal jump link.
 	// Note, this is quite expensive, might need to be optimized.
 
-	if (mesh.try_internal_jump_poly(r_agent, pt_from, pt_to, ceiling_height, r_agent_velocity)) {
+	if (mesh.try_internal_jump_up_from_poly(r_agent, pt_from, pt_to, ceiling_height, r_agent_velocity)) {
 		//log("try_internal_jump_poly succeeded");
 		return;
 	}

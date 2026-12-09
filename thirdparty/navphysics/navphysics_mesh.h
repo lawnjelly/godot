@@ -205,31 +205,34 @@ private:
 		u32 agent_lip = 1000;
 
 	} extension_data;
-
-	struct InternalJumpInfo {
-		u32 first_jump_wall = 0;
-		u32 num_jump_walls = 0;
+	
+	// Stored from an Edge.
+	// Jump link to another wall,
+	// or to a drop poly below.
+	struct EdgeJumpInfo {
+		u32 first_jump_link_wall = 0;
+		u32 num_jump_link_walls = 0;
 		u32 first_drop_poly = 0;
 		u32 num_drop_polys = 0;
 	};
 
-	struct InternalJumpUp {
-		u32 from_wall_id = 0;
+	struct PolyJumpUp {
+		//u32 from_wall_id = 0;
 		u32 first_jump_wall = 0;
 		u32 num_jump_walls = 0;
 	};
 
 	struct JumpData {
-		Vector<u32> jump_up_wall_ids;
+		Vector<u32> poly_jump_up_wall_ids;
 		Vector<u32> jump_link_wall_ids;
-		Vector<InternalJumpInfo> internal_jump_info;
-		Vector<InternalJumpUp> internal_jump_ups;
+		Vector<EdgeJumpInfo> edge_jump_info;
+		Vector<PolyJumpUp> poly_jump_ups;
 		Vector<CompactMesh::JumpEdge> internal_jump_links;
 		void clear() {
-			jump_up_wall_ids.clear();
+			poly_jump_up_wall_ids.clear();
 			jump_link_wall_ids.clear();
-			internal_jump_info.clear();
-			internal_jump_ups.clear();
+			edge_jump_info.clear();
+			poly_jump_ups.clear();
 			internal_jump_links.clear();
 		}
 
@@ -650,7 +653,7 @@ public:
 
 	u32 find_poly_within(const IPoint2 &p_pt, u32 p_poly_id_hint = UINT32_MAX) const;
 
-	bool try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const IPoint2 &p_to, i32 p_ceiling_height, IPoint2 &r_agent_velocity) const;
+	bool try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from, const IPoint2 &p_to, i32 p_ceiling_height, IPoint2 &r_agent_velocity) const;
 	u32 find_best_poly_within(const IPoint3 &p_pt, i32 p_max_drop, i32 p_max_step_up, u32 *r_goodness_of_fit = nullptr) const;
 	u32 find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const;
 

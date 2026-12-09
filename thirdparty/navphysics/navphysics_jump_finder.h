@@ -30,7 +30,7 @@ class JumpFinder {
 	void add_poly_jump(u32 p_wall_id_from, u32 p_poly_id_to);
 	bool find_polys_to_jump_down_to(Mesh &r_mesh, u32 p_wall_id, u32 p_poly_id);
 #endif
-	Mesh::InternalJumpInfo &get_or_create_internal_jump_info(Mesh &r_mesh, u32 p_wall_id) const;
+	Mesh::EdgeJumpInfo &get_or_create_internal_jump_info(Mesh &r_mesh, u32 p_wall_id) const;
 	
 	
 	// Internal jump records that go up from a poly to a possible internal wall ABOVE them (or in the vicinity).

@@ -353,7 +353,7 @@ bool Mesh::find_best_poly_within_last_ditch_FINAL(Agent &r_agent, const FPoint3 
 	return !r_agent.is_poly_id_null();
 }
 
-bool Mesh::try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const IPoint2 &p_to, i32 p_ceiling_height, IPoint2 &r_agent_velocity) const {
+bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from, const IPoint2 &p_to, i32 p_ceiling_height, IPoint2 &r_agent_velocity) const {
 	u32 current_poly_id = r_agent.get_poly_id();
 	i32 agent_height = r_agent.get_height();
 
@@ -364,7 +364,7 @@ bool Mesh::try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const I
 		return UINT32_MAX;
 	}
 
-	const InternalJumpUp &j = jump_data.internal_jump_ups[jump_id];
+	const PolyJumpUp &j = jump_data.poly_jump_ups[jump_id];
 	IPoint2 pt_hit;
 	i32 poly_height = 0;
 
@@ -383,7 +383,7 @@ bool Mesh::try_internal_jump_poly(Agent &r_agent, const IPoint2 &p_from, const I
 
 	// Check each jump wall.
 	for (u32 n = 0; n < j.num_jump_walls; n++) {
-		u32 wall_id = jump_data.jump_up_wall_ids[j.first_jump_wall + n];
+		u32 wall_id = jump_data.poly_jump_up_wall_ids[j.first_jump_wall + n];
 		const Wall &w = get_wall(wall_id);
 
 		NP_DEV_ASSERT(w.poly_id != UINT32_MAX);
@@ -1152,10 +1152,10 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		return JumpWithinMeshResult::FAILED;
 	}
 
-	const InternalJumpInfo &info = jump_data.internal_jump_info[source_wall.jump_info_id];
+	const EdgeJumpInfo &info = jump_data.edge_jump_info[source_wall.jump_info_id];
 
 	// Quick reject (maybe these can be removed as a pre-calculation?).
-	if (!info.num_drop_polys && !info.num_jump_walls) {
+	if (!info.num_drop_polys && !info.num_jump_link_walls) {
 		return JumpWithinMeshResult::FAILED;
 	}
 
@@ -1181,8 +1181,8 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 
 	IPoint3 from3 = IPoint3(p_from.x, agent_height, p_from.y);
 
-	for (u32 n = 0; n < info.num_jump_walls; n++) {
-		u32 dest_wall_id = jump_data.jump_up_wall_ids[info.first_jump_wall + n];
+	for (u32 n = 0; n < info.num_jump_link_walls; n++) {
+		u32 dest_wall_id = jump_data.jump_link_wall_ids[info.first_jump_link_wall + n];
 
 		IPoint3 local_jump_dest = IPoint3::from(jump_dest);
 
