@@ -361,7 +361,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 
 	// Simplest case, no jumps available.
 	if (jump_id == UINT32_MAX) {
-		return UINT32_MAX;
+		return false;
 	}
 
 	const PolyJumpUp &j = jump_data.poly_jump_ups[jump_id];
