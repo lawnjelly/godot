@@ -359,8 +359,10 @@ protected:
 
 	// Polys.
 	u32 get_num_polys(bool p_ceiling = false) const { return p_ceiling ? ceiling.get_num_polys() : floor.get_num_polys(); }
-
+	
+public:
 	const Poly &get_poly(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.polys[p_idx] : floor.polys[p_idx]; }
+protected:
 	Poly &get_poly(u32 p_idx, bool p_ceiling = false) { return p_ceiling ? ceiling.polys[p_idx] : floor.polys[p_idx]; }
 
 	PolyExtra &get_poly_extra(u32 p_idx) { return _polys_extra[p_idx]; }
@@ -611,6 +613,7 @@ private:
 		r_a = get_vert(ind_a).xz();
 		r_b = get_vert(ind_b).xz();
 	}
+public:
 	void get_wall_verts3(u32 p_wall_id, IPoint3 &r_a, IPoint3 &r_b) const {
 		u32 ind_a = get_ind(p_wall_id);
 		u32 ind_b = get_ind_next(p_wall_id);
@@ -618,7 +621,7 @@ private:
 		r_a = get_vert(ind_a);
 		r_b = get_vert(ind_b);
 	}
-
+private:
 	void get_swapped_wall_verts(u32 p_wall_id, IPoint2 &r_a, IPoint2 &r_b) const {
 		u32 ind_a = get_ind(p_wall_id);
 		u32 ind_b = get_ind_next(p_wall_id);

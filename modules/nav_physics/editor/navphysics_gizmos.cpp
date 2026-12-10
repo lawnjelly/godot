@@ -134,6 +134,13 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	//Vector3 off(0, 0.25, 0);
 	Vector3 ceil_off(0, 0.25, 0);
 
+	Vector<Vector3> drop_link_verts;
+	Vector<Vector3> jump_link_verts;
+	mesh->get_jump_links(drop_link_verts, jump_link_verts);
+	for (uint32_t n = 0; n < drop_link_verts.size(); n++) {
+		drop_link_verts.set(n, drop_link_verts[n] + off);
+	}
+
 	{
 		//		PoolVector<Vector3>::Write tw = tmeshfaces.write();
 		//		for (int n = 0; n < inds.size(); n++) {
@@ -329,5 +336,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	}
 	if (jump_all_lines.size()) {
 		p_gizmo->add_lines(jump_all_lines, jump_all_connection_material);
+	}
+
+	if (drop_link_verts.size()) {
+		p_gizmo->add_lines(drop_link_verts, external_connection_material);
 	}
 }

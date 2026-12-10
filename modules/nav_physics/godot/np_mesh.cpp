@@ -867,9 +867,44 @@ RID NPMesh::_refresh_debug_geometry(bool p_show) {
 	return rid_mesh;
 }
 
+bool NPMesh::get_jump_links(Vector<Vector3> &r_drop_links, Vector<Vector3> &r_jump_links) const {
+	NavPhysics::Loader loader;
+	const NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	NP_DEV_ASSERT(mesh);
+	NavPhysics::Loader::WorkingMeshData md;
+	loader.extract_working_data(md, *mesh);
+
+	//const NavPhysics::Loader::WorkingMeshData::SubMesh &sm = md.floor;
+
+	for (uint32_t e = 0; e < md.drop_edges.size(); e++) {
+		const NavPhysics::CompactMesh::DropEdge &de = md.drop_edges[e];
+
+		if (!de.num_drop_polys) {
+			continue;
+		}
+
+		NavPhysics::IPoint3 a, b;
+		mesh->get_wall_verts3(de.edge_id, a, b);
+		NavPhysics::IPoint3 center = a + ((b - a) / 2);
+		Vector3 cent = NPHelper::np_fpoint3_to_vector3(mesh->fixed_point_to_float(center));
+
+		for (uint32_t d = 0; d < de.num_drop_polys; d++) {
+			uint32_t drop_poly_id = md.drop_polys[de.first_drop_poly + d];
+			Vector3 poly_center = NPHelper::np_fpoint3_to_vector3(mesh->get_poly(drop_poly_id).center3);
+
+			r_drop_links.push_back(cent);
+			//r_drop_links.push_back(cent + Vector3(0, 1, 0));
+			r_drop_links.push_back(poly_center);
+			//r_drop_links.push_back(poly_center + Vector3(0, 1, 0));
+		}
+	}
+
+	return true;
+}
+
 LocalVector<Vector3> NPMesh::get_vertices(bool p_ceiling) const {
 	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	const NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	NP_DEV_ASSERT(mesh);
 	NavPhysics::Loader::WorkingMeshData md;
 	loader.extract_working_data(md, *mesh);
@@ -888,7 +923,7 @@ LocalVector<Vector3> NPMesh::get_vertices(bool p_ceiling) const {
 
 Span<u32> NPMesh::_get_wall_links() const {
 	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	const NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	ERR_FAIL_NULL_V(mesh, Span<u32>());
 	NavPhysics::Loader::WorkingMeshData md;
 	loader.extract_working_data(md, *mesh);
@@ -901,7 +936,7 @@ Span<u32> NPMesh::_get_wall_links() const {
 
 LocalVector<int32_t> NPMesh::get_indices(bool p_ceiling) const {
 	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	const NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	NP_DEV_ASSERT(mesh);
 	NavPhysics::Loader::WorkingMeshData md;
 	loader.extract_working_data(md, *mesh);
@@ -920,7 +955,7 @@ LocalVector<int32_t> NPMesh::get_indices(bool p_ceiling) const {
 
 LocalVector<NPMesh::Poly> NPMesh::get_polys(bool p_ceiling) const {
 	NavPhysics::Loader loader;
-	NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
+	const NavPhysics::Mesh *mesh = NavPhysics::g_world.safe_get_mesh(data.h_mesh);
 	NP_DEV_ASSERT(mesh);
 	NavPhysics::Loader::WorkingMeshData md;
 	loader.extract_working_data(md, *mesh);

@@ -218,6 +218,8 @@ public:
 	LocalVector<int32_t> get_indices(bool p_ceiling = false) const;
 	LocalVector<Poly> get_polys(bool p_ceiling = false) const;
 
+	bool get_jump_links(Vector<Vector3> &r_drop_links, Vector<Vector3> &r_jump_links) const;
+
 	// Don't bind this, it's internal and the memory may be temporary.
 	Span<u32> _get_wall_links() const;
 
