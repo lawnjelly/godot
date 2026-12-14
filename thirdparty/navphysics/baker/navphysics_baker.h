@@ -22,9 +22,12 @@ namespace NavPhysics {
 class Baker {
 	friend class DropLinks;
 	friend class JumpLinks;
+	friend class MeshBuilder;
 
 	static constexpr u32 WIDTH_VOXELS = 192;
 	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
+	static constexpr u32 CORE_MIN = 32;
+	static constexpr u32 CORE_MAX = 160;
 	static constexpr i32 ERODE_UNIT = 1000;
 	static constexpr i32 ERODE_DIAG = 1414;
 
