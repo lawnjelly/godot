@@ -40,6 +40,163 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
+void Baker::_boost_ledges(i32 boost_voxels, i32 agent_height_units, i32 max_kerb_units, i32 link_climb_units, bool is_ceiling) {
+	if (boost_voxels <= 0 || open_spans.is_empty()) {
+		return;
+	}
+
+	const u32 grid_dim = 192;
+	constexpr int dx[4] = { -1, 1, 0, 0 };
+	constexpr int dz[4] = { 0, 0, -1, 1 };
+
+	struct BoostAdd {
+		u32 cell_id = 0;
+		OpenSpan span;
+		bool operator<(const BoostAdd &p_o) const {
+			if (cell_id != p_o.cell_id) {
+				return cell_id < p_o.cell_id;
+			}
+			return span.y < p_o.span.y;
+		}
+	};
+
+	// Prevent boosting ledges over nearby walkable steps/stairs below (within half agent_height).
+	const i64 min_step_drop = MAX(static_cast<i64>(link_climb_units), static_cast<i64>(agent_height_units) / 2);
+
+	Vector<BoostAdd> adds;
+	Vector<OpenSpan> new_open_spans;
+	Vector<OpenSpan> cell_spans;
+
+	for (i32 step = 0; step < boost_voxels; ++step) {
+		adds.clear();
+
+		for (u32 z = 1; z + 1 < grid_dim; ++z) {
+			for (u32 x = 1; x + 1 < grid_dim; ++x) {
+				const OpenCell &cell = open_cells[z * grid_dim + x];
+				for (u32 c = 0; c < cell.count; ++c) {
+					const OpenSpan &s = open_spans[cell.index + c];
+
+					for (int dir = 0; dir < 4; ++dir) {
+						if (s.con[dir] != UINT32_MAX) {
+							continue;
+						}
+
+						const u32 nx = static_cast<u32>(static_cast<int>(x) + dx[dir]);
+						const u32 nz = static_cast<u32>(static_cast<int>(z) + dz[dir]);
+						const u32 n_cell_id = nz * grid_dim + nx;
+
+						// 1. Reject if an existing OpenSpan is at s.y height or a walkable step/stair is just below s.y.
+						const OpenCell &ncell = open_cells[n_cell_id];
+						bool has_nearby_open = false;
+						for (u32 nc = 0; nc < ncell.count; ++nc) {
+							const i64 ny = open_spans[ncell.index + nc].y;
+							if (ny >= static_cast<i64>(s.y) - min_step_drop &&
+									ny < static_cast<i64>(s.y) + agent_height_units) {
+								has_nearby_open = true;
+								break;
+							}
+						}
+						if (has_nearby_open) {
+							continue;
+						}
+
+						// 2. Check solid spans in (nx, nz) for wall/overhang blocks and overhead/underneath clearance.
+						const Line &nl = voxels.get_line(n_cell_id);
+						bool blocked = false;
+						i64 lowest_above = INT64_MAX;
+						const i64 body_min = static_cast<i64>(s.y) + max_kerb_units;
+						const i64 body_max = static_cast<i64>(s.y) + agent_height_units;
+
+						for (u32 k = 0; k < nl.spans.size(); ++k) {
+							const LSpan &ns = nl.spans[k];
+							const i64 f_ymin = is_ceiling ? -static_cast<i64>(ns.y_max) : static_cast<i64>(ns.y_min);
+							const i64 f_ymax = is_ceiling ? -static_cast<i64>(ns.y_min) : static_cast<i64>(ns.y_max);
+
+							if (f_ymax > body_min && f_ymin < body_max) {
+								blocked = true;
+								break;
+							}
+							if (f_ymin >= body_max && f_ymin < lowest_above) {
+								lowest_above = f_ymin;
+							}
+						}
+						if (blocked) {
+							continue;
+						}
+
+						const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - s.y);
+						if (clearance < agent_height_units) {
+							continue;
+						}
+
+						OpenSpan boosted;
+						boosted.y = s.y;
+						boosted.height = (clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(clearance);
+						adds.push_back({ n_cell_id, boosted });
+					}
+				}
+			}
+		}
+
+		if (adds.is_empty()) {
+			break;
+		}
+
+		adds.sort();
+
+		new_open_spans.clear();
+		u32 add_idx = 0;
+
+		for (u32 cid = 0; cid < grid_dim * grid_dim; ++cid) {
+			OpenCell &cell = open_cells[cid];
+			cell_spans.clear();
+			for (u32 c = 0; c < cell.count; ++c) {
+				OpenSpan os = open_spans[cell.index + c];
+				os.con[0] = UINT32_MAX;
+				os.con[1] = UINT32_MAX;
+				os.con[2] = UINT32_MAX;
+				os.con[3] = UINT32_MAX;
+				cell_spans.push_back(os);
+			}
+
+			while (add_idx < adds.size() && adds[add_idx].cell_id == cid) {
+				const OpenSpan &cand = adds[add_idx].span;
+				bool conflict = false;
+				for (u32 k = 0; k < cell_spans.size(); ++k) {
+					if (Math::uabs64(static_cast<i64>(cell_spans[k].y) - cand.y) < static_cast<u64>(agent_height_units)) {
+						conflict = true;
+						break;
+					}
+				}
+				if (!conflict) {
+					cell_spans.push_back(cand);
+				}
+				++add_idx;
+			}
+
+			// Keep cell spans sorted ascending by y.
+			for (u32 i = 1; i < cell_spans.size(); ++i) {
+				OpenSpan key = cell_spans[i];
+				i32 j = static_cast<i32>(i) - 1;
+				while (j >= 0 && cell_spans[j].y > key.y) {
+					cell_spans[j + 1] = cell_spans[j];
+					--j;
+				}
+				cell_spans[j + 1] = key;
+			}
+
+			cell.index = new_open_spans.size();
+			cell.count = cell_spans.size();
+			for (u32 k = 0; k < cell_spans.size(); ++k) {
+				new_open_spans.push_back(cell_spans[k]);
+			}
+		}
+
+		open_spans = new_open_spans;
+		_link_open_spans(agent_height_units, link_climb_units);
+	}
+}
+
 void Baker::_merge_small_regions(u32 min_region_area) {
 	if (min_region_area <= 1 || open_spans.is_empty()) {
 		return;
@@ -1025,6 +1182,13 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			? (to_units_pos(parameters.max_jump_distance, 1) + jump_erode_pad)
 			: 0;
 
+	const freal floor_boost = parameters.erode_ledges
+			? static_cast<freal>(0.0)
+			: MIN(MAX(static_cast<freal>(0.0), parameters.ledge_boost), parameters.agent_radius * static_cast<freal>(0.5));
+	int_params_floor.ledge_boost_voxels = (floor_boost > 0)
+			? CLAMP(static_cast<i32>(std::llround(static_cast<f64>(floor_boost) / static_cast<f64>(parameters.voxel_cell_size))), 0, 8)
+			: 0;
+
 	int_params_ceiling = int_params_floor;
 	int_params_ceiling.agent_radius_units = 0;
 	int_params_ceiling.erode_radius_milli = 0;
@@ -1032,6 +1196,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	int_params_ceiling.link_climb_units = int_params_ceiling.max_climb_units;
 	int_params_ceiling.max_y_deviation_units = to_units_pos(parameters_ceiling.max_y_deviation, 1);
 	int_params_ceiling.cos_max_slope_sq_q30 = Math::cos_deg_to_sq_q30(parameters_ceiling.walkable_slope);
+
+	const freal ceil_boost = MAX(static_cast<freal>(0.0), parameters.ledge_boost);
+	int_params_ceiling.ledge_boost_voxels = (ceil_boost > 0)
+			? CLAMP(static_cast<i32>(std::llround(static_cast<f64>(ceil_boost) / static_cast<f64>(parameters.voxel_cell_size))), 0, 8)
+			: 0;
 
 	// 3. Quantize input vertices once into integer space centered at raw_center.
 	Vector<IPoint3> q_verts;
@@ -1160,6 +1329,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 				_build_open_spans(curr_ip.agent_height_units, is_ceiling);
 				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units);
+				_boost_ledges(curr_ip.ledge_boost_voxels, curr_ip.agent_height_units, curr_ip.max_kerb_units, curr_ip.link_climb_units, is_ceiling);
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				_build_regions_monotone();
 				_merge_small_regions(16);

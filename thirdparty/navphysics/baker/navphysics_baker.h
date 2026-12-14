@@ -149,6 +149,7 @@ public:
 		freal agent_height = 1.0;
 		freal max_climb = 0.25;
 		freal max_kerb = 0.15; // Max obstacle/lip height ignored by wall erosion and drop checks.
+		freal ledge_boost = 0.5; // Outward dilation of open ledges in world units (when !erode_ledges; 0 = disabled).
 		freal max_jump_height = 1; // Max upward jump onto a ledge (<= 0 disables jump-up marking)
 		freal max_drop_height = 0; // Max downward drop off a ledge (<= 0 allows any drop with a floor below)
 		freal max_jump_distance = 0.5; // Max XZ distance in world space between jump edges (<= 0 disables edge-to-edge jump links)
@@ -196,6 +197,7 @@ private:
 		i32 merge_eps_units = 1;
 		i32 wall_eps_units = 1;
 		i32 max_kerb_units = 1;
+		i32 ledge_boost_voxels = 0;
 		i32 contour_max_error_units = 1;
 		i32 contour_max_edge_len_units = 0;
 		u32 cos_max_slope_sq_q30 = 0;
@@ -370,6 +372,7 @@ private:
 	void _consolidate_spans(u32 p_line_id, i32 merge_eps_units);
 	void _build_open_spans(i32 agent_height_units, bool is_ceiling);
 	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units);
+	void _boost_ledges(i32 boost_voxels, i32 agent_height_units, i32 max_kerb_units, i32 link_climb_units, bool is_ceiling);
 	void _build_regions_monotone();
 	void _erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units, i32 wall_eps_units, bool is_ceiling);
 	void _trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down,
