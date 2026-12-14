@@ -40,163 +40,236 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
-void Baker::_boost_ledges(i32 boost_voxels, i32 agent_height_units, i32 max_kerb_units, i32 link_climb_units, bool is_ceiling) {
-	if (boost_voxels <= 0 || open_spans.is_empty()) {
+void Baker::_boost_ledges(i32 boost_radius_milli, i32 agent_height_units, i32 max_kerb_units, i32 link_climb_units, bool is_ceiling) {
+	if (boost_radius_milli < ERODE_UNIT || open_spans.is_empty()) {
 		return;
 	}
 
 	const u32 grid_dim = 192;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
+	const i64 min_step_drop = MAX(static_cast<i64>(link_climb_units), static_cast<i64>(agent_height_units) / 2);
 
-	struct BoostAdd {
-		u32 cell_id = 0;
-		OpenSpan span;
-		bool operator<(const BoostAdd &p_o) const {
-			if (cell_id != p_o.cell_id) {
-				return cell_id < p_o.cell_id;
+	struct BoostSlot {
+		i32 y = 0;
+		i32 height = 0;
+		i32 dist = 0;
+		i32 next = -1;
+	};
+
+	struct BoostNode {
+		u32 x = 0;
+		u32 z = 0;
+		u32 slot_idx = 0;
+		i32 dist = 0;
+	};
+
+	Vector<i32> cell_head;
+	cell_head.resize(grid_dim * grid_dim);
+	for (u32 i = 0; i < cell_head.size(); ++i) {
+		cell_head[i] = -1;
+	}
+
+	Vector<BoostSlot> slots;
+	Vector<BoostNode> heap;
+
+	auto heap_push = [&](const BoostNode &p_node) {
+		u32 idx = heap.size();
+		heap.push_back(p_node);
+		while (idx > 0) {
+			const u32 parent = (idx - 1) >> 1;
+			if (heap[parent].dist <= heap[idx].dist) {
+				break;
 			}
-			return span.y < p_o.span.y;
+			const BoostNode tmp = heap[parent];
+			heap[parent] = heap[idx];
+			heap[idx] = tmp;
+			idx = parent;
 		}
 	};
 
-	// Prevent boosting ledges over nearby walkable steps/stairs below (within half agent_height).
-	const i64 min_step_drop = MAX(static_cast<i64>(link_climb_units), static_cast<i64>(agent_height_units) / 2);
+	auto heap_pop = [&]() -> BoostNode {
+		const BoostNode top = heap[0];
+		const u32 last = heap.size() - 1;
+		if (last > 0) {
+			heap[0] = heap[last];
+		}
+		heap.remove(last);
+		u32 idx = 0;
+		const u32 sz = heap.size();
+		while (true) {
+			const u32 left = (idx << 1) + 1;
+			if (left >= sz) {
+				break;
+			}
+			const u32 right = left + 1;
+			const u32 smallest = (right < sz && heap[right].dist < heap[left].dist) ? right : left;
+			if (heap[idx].dist <= heap[smallest].dist) {
+				break;
+			}
+			const BoostNode tmp = heap[idx];
+			heap[idx] = heap[smallest];
+			heap[smallest] = tmp;
+			idx = smallest;
+		}
+		return top;
+	};
 
-	Vector<BoostAdd> adds;
+	for (u32 z = 0; z < grid_dim; ++z) {
+		for (u32 x = 0; x < grid_dim; ++x) {
+			const u32 cid = z * grid_dim + x;
+			const OpenCell &cell = open_cells[cid];
+			for (u32 c = 0; c < cell.count; ++c) {
+				const OpenSpan &s = open_spans[cell.index + c];
+				const u32 slot_idx = slots.size();
+				slots.push_back({ s.y, s.height, 0, cell_head[cid] });
+				cell_head[cid] = static_cast<i32>(slot_idx);
+				heap_push({ x, z, slot_idx, 0 });
+			}
+		}
+	}
+	
+	auto try_boost_cell = [&](i32 nx_i, i32 nz_i, i32 sy, i32 ndist, bool &r_passable) -> void {
+		r_passable = false;
+		if (nx_i < 0 || nx_i >= static_cast<i32>(grid_dim) ||
+				nz_i < 0 || nz_i >= static_cast<i32>(grid_dim)) {
+			return;
+		}
+		
+		const u32 nx = static_cast<u32>(nx_i);
+		const u32 nz = static_cast<u32>(nz_i);
+		const u32 n_cid = nz * grid_dim + nx;
+		
+		i32 match_si = -1;
+		bool has_step_conflict = false;
+		for (i32 si = cell_head[n_cid]; si != -1; si = slots[si].next) {
+			const i64 ny = slots[si].y;
+			if (Math::uabs64(ny - sy) <= static_cast<u64>(link_climb_units)) {
+				match_si = si;
+				break;
+			}
+			if (ny >= static_cast<i64>(sy) - min_step_drop &&
+					ny < static_cast<i64>(sy) + agent_height_units) {
+				has_step_conflict = true;
+			}
+		}
+		if (match_si != -1) {
+			r_passable = true;
+			if (slots[match_si].dist == 0 || ndist >= slots[match_si].dist) {
+				return;
+			}
+		} else if (has_step_conflict) {
+			return;
+		}
+		
+		const Line &nl = voxels.get_line(n_cid);
+		bool blocked = false;
+		i64 lowest_above = INT64_MAX;
+		const i64 body_min = static_cast<i64>(sy) + max_kerb_units;
+		const i64 body_max = static_cast<i64>(sy) + agent_height_units;
+		
+		for (u32 k = 0; k < nl.spans.size(); ++k) {
+			const LSpan &ns = nl.spans[k];
+			const i64 f_ymin = is_ceiling ? -static_cast<i64>(ns.y_max) : static_cast<i64>(ns.y_min);
+			const i64 f_ymax = is_ceiling ? -static_cast<i64>(ns.y_min) : static_cast<i64>(ns.y_max);
+			
+			if (f_ymax > body_min && f_ymin < body_max) {
+				blocked = true;
+				break;
+			}
+			if (f_ymin >= body_max && f_ymin < lowest_above) {
+				lowest_above = f_ymin;
+			}
+		}
+		if (blocked) {
+			return;
+		}
+		
+		const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - sy);
+		if (clearance < agent_height_units) {
+			return;
+		}
+		
+		r_passable = true;
+		const i32 h = (clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(clearance);
+		if (match_si != -1) {
+			slots[match_si].y = sy;
+			slots[match_si].height = h;
+			slots[match_si].dist = ndist;
+			heap_push({ nx, nz, static_cast<u32>(match_si), ndist });
+			return;
+		}
+		
+		const u32 new_slot_idx = slots.size();
+		slots.push_back({ sy, h, ndist, cell_head[n_cid] });
+		cell_head[n_cid] = static_cast<i32>(new_slot_idx);
+		heap_push({ nx, nz, new_slot_idx, ndist });
+	};
+
+	while (!heap.is_empty()) {
+		const BoostNode curr = heap_pop();
+		if (curr.dist > slots[curr.slot_idx].dist) {
+			continue;
+		}
+
+		const i32 sy = slots[curr.slot_idx].y;
+		const i32 ndist = curr.dist + ERODE_UNIT;
+		if (ndist > boost_radius_milli) {
+			continue;
+		}
+		
+		for (int dir = 0; dir < 4; ++dir) {
+			const i32 nx = static_cast<i32>(curr.x) + dx[dir];
+			const i32 nz = static_cast<i32>(curr.z) + dz[dir];
+			bool passable = false;
+			try_boost_cell(nx, nz, sy, ndist, passable);
+			if (!passable) {
+				continue;
+			}
+			
+			const i32 ddist = curr.dist + ERODE_DIAG;
+			if (ddist <= boost_radius_milli) {
+				const int perp_a = (dir < 2) ? 2 : 0;
+				const int perp_b = (dir < 2) ? 3 : 1;
+				bool dummy_pass = false;
+				try_boost_cell(nx + dx[perp_a], nz + dz[perp_a], sy, ddist, dummy_pass);
+				try_boost_cell(nx + dx[perp_b], nz + dz[perp_b], sy, ddist, dummy_pass);
+			}
+		}
+	}
+
 	Vector<OpenSpan> new_open_spans;
 	Vector<OpenSpan> cell_spans;
-
-	for (i32 step = 0; step < boost_voxels; ++step) {
-		adds.clear();
-
-		for (u32 z = 1; z + 1 < grid_dim; ++z) {
-			for (u32 x = 1; x + 1 < grid_dim; ++x) {
-				const OpenCell &cell = open_cells[z * grid_dim + x];
-				for (u32 c = 0; c < cell.count; ++c) {
-					const OpenSpan &s = open_spans[cell.index + c];
-
-					for (int dir = 0; dir < 4; ++dir) {
-						if (s.con[dir] != UINT32_MAX) {
-							continue;
-						}
-
-						const u32 nx = static_cast<u32>(static_cast<int>(x) + dx[dir]);
-						const u32 nz = static_cast<u32>(static_cast<int>(z) + dz[dir]);
-						const u32 n_cell_id = nz * grid_dim + nx;
-
-						// 1. Reject if an existing OpenSpan is at s.y height or a walkable step/stair is just below s.y.
-						const OpenCell &ncell = open_cells[n_cell_id];
-						bool has_nearby_open = false;
-						for (u32 nc = 0; nc < ncell.count; ++nc) {
-							const i64 ny = open_spans[ncell.index + nc].y;
-							if (ny >= static_cast<i64>(s.y) - min_step_drop &&
-									ny < static_cast<i64>(s.y) + agent_height_units) {
-								has_nearby_open = true;
-								break;
-							}
-						}
-						if (has_nearby_open) {
-							continue;
-						}
-
-						// 2. Check solid spans in (nx, nz) for wall/overhang blocks and overhead/underneath clearance.
-						const Line &nl = voxels.get_line(n_cell_id);
-						bool blocked = false;
-						i64 lowest_above = INT64_MAX;
-						const i64 body_min = static_cast<i64>(s.y) + max_kerb_units;
-						const i64 body_max = static_cast<i64>(s.y) + agent_height_units;
-
-						for (u32 k = 0; k < nl.spans.size(); ++k) {
-							const LSpan &ns = nl.spans[k];
-							const i64 f_ymin = is_ceiling ? -static_cast<i64>(ns.y_max) : static_cast<i64>(ns.y_min);
-							const i64 f_ymax = is_ceiling ? -static_cast<i64>(ns.y_min) : static_cast<i64>(ns.y_max);
-
-							if (f_ymax > body_min && f_ymin < body_max) {
-								blocked = true;
-								break;
-							}
-							if (f_ymin >= body_max && f_ymin < lowest_above) {
-								lowest_above = f_ymin;
-							}
-						}
-						if (blocked) {
-							continue;
-						}
-
-						const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - s.y);
-						if (clearance < agent_height_units) {
-							continue;
-						}
-
-						OpenSpan boosted;
-						boosted.y = s.y;
-						boosted.height = (clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(clearance);
-						adds.push_back({ n_cell_id, boosted });
-					}
-				}
-			}
+	for (u32 cid = 0; cid < grid_dim * grid_dim; ++cid) {
+		OpenCell &cell = open_cells[cid];
+		cell_spans.clear();
+		for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
+			OpenSpan os;
+			os.y = slots[si].y;
+			os.height = slots[si].height;
+			cell_spans.push_back(os);
 		}
 
-		if (adds.is_empty()) {
-			break;
+		for (u32 i = 1; i < cell_spans.size(); ++i) {
+			OpenSpan key = cell_spans[i];
+			i32 j = static_cast<i32>(i) - 1;
+			while (j >= 0 && cell_spans[j].y > key.y) {
+				cell_spans[j + 1] = cell_spans[j];
+				--j;
+			}
+			cell_spans[j + 1] = key;
 		}
 
-		adds.sort();
-
-		new_open_spans.clear();
-		u32 add_idx = 0;
-
-		for (u32 cid = 0; cid < grid_dim * grid_dim; ++cid) {
-			OpenCell &cell = open_cells[cid];
-			cell_spans.clear();
-			for (u32 c = 0; c < cell.count; ++c) {
-				OpenSpan os = open_spans[cell.index + c];
-				os.con[0] = UINT32_MAX;
-				os.con[1] = UINT32_MAX;
-				os.con[2] = UINT32_MAX;
-				os.con[3] = UINT32_MAX;
-				cell_spans.push_back(os);
-			}
-
-			while (add_idx < adds.size() && adds[add_idx].cell_id == cid) {
-				const OpenSpan &cand = adds[add_idx].span;
-				bool conflict = false;
-				for (u32 k = 0; k < cell_spans.size(); ++k) {
-					if (Math::uabs64(static_cast<i64>(cell_spans[k].y) - cand.y) < static_cast<u64>(agent_height_units)) {
-						conflict = true;
-						break;
-					}
-				}
-				if (!conflict) {
-					cell_spans.push_back(cand);
-				}
-				++add_idx;
-			}
-
-			// Keep cell spans sorted ascending by y.
-			for (u32 i = 1; i < cell_spans.size(); ++i) {
-				OpenSpan key = cell_spans[i];
-				i32 j = static_cast<i32>(i) - 1;
-				while (j >= 0 && cell_spans[j].y > key.y) {
-					cell_spans[j + 1] = cell_spans[j];
-					--j;
-				}
-				cell_spans[j + 1] = key;
-			}
-
-			cell.index = new_open_spans.size();
-			cell.count = cell_spans.size();
-			for (u32 k = 0; k < cell_spans.size(); ++k) {
-				new_open_spans.push_back(cell_spans[k]);
-			}
+		cell.index = new_open_spans.size();
+		cell.count = cell_spans.size();
+		for (u32 k = 0; k < cell_spans.size(); ++k) {
+			new_open_spans.push_back(cell_spans[k]);
 		}
-
-		open_spans = new_open_spans;
-		_link_open_spans(agent_height_units, link_climb_units);
 	}
-}
 
+	open_spans = new_open_spans;
+	_link_open_spans(agent_height_units, link_climb_units);
+}
 void Baker::_merge_small_regions(u32 min_region_area) {
 	if (min_region_area <= 1 || open_spans.is_empty()) {
 		return;
@@ -438,6 +511,32 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 						cw_dir = (cw_dir + 3) & 3;
 					}
 				} while (curr_idx != start_idx || cw_dir != start_cw);
+
+				if (p_mark_jump_down && contour.verts.size() >= 3) {
+					const u32 vn = contour.verts.size();
+					const u64 one_vox_sq = static_cast<u64>(V) * static_cast<u64>(V);
+					for (u32 k = 0; k < vn; ++k) {
+						ContourVert &vc = contour.verts[k];
+						const ContourVert &vp = contour.verts[(k + vn - 1) % vn];
+						const ContourVert &vx = contour.verts[(k + 1) % vn];
+						if (vc.neighbor_reg != 0 || vp.neighbor_reg != 0 || vx.neighbor_reg != 0) {
+							continue;
+						}
+						const i64 ddx = static_cast<i64>(vc.x) - vp.x;
+						const i64 ddz = static_cast<i64>(vc.z) - vp.z;
+						if (static_cast<u64>(ddx * ddx) + static_cast<u64>(ddz * ddz) > one_vox_sq) {
+							continue;
+						}
+						const bool prev_down = (vp.edge_flags & EDGE_JUMP_DOWN) != 0;
+						const bool curr_down = (vc.edge_flags & EDGE_JUMP_DOWN) != 0;
+						const bool next_down = (vx.edge_flags & EDGE_JUMP_DOWN) != 0;
+						if (prev_down && next_down && !curr_down) {
+							vc.edge_flags |= EDGE_JUMP_DOWN;
+						} else if (!prev_down && !next_down && curr_down) {
+							vc.edge_flags &= ~EDGE_JUMP_DOWN;
+						}
+					}
+				}
 
 				if (contour.verts.size() >= 3) {
 					out_contours.push_back(contour);
@@ -1182,11 +1281,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			? (to_units_pos(parameters.max_jump_distance, 1) + jump_erode_pad)
 			: 0;
 
-	const freal floor_boost = parameters.erode_ledges
-			? static_cast<freal>(0.0)
-			: MIN(MAX(static_cast<freal>(0.0), parameters.ledge_boost), parameters.agent_radius * static_cast<freal>(0.5));
-	int_params_floor.ledge_boost_voxels = (floor_boost > 0)
-			? CLAMP(static_cast<i32>(std::llround(static_cast<f64>(floor_boost) / static_cast<f64>(parameters.voxel_cell_size))), 0, 8)
+	const freal floor_boost = parameters.erode_ledges ? static_cast<freal>(0.0) : MAX(static_cast<freal>(0.0), parameters.ledge_boost);
+	int_params_floor.ledge_boost_milli = (floor_boost > 0)
+			? MIN(static_cast<i32>(std::llround((static_cast<f64>(floor_boost) / static_cast<f64>(parameters.voxel_cell_size)) * ERODE_UNIT)), 16 * ERODE_UNIT)
 			: 0;
 
 	int_params_ceiling = int_params_floor;
@@ -1198,8 +1295,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	int_params_ceiling.cos_max_slope_sq_q30 = Math::cos_deg_to_sq_q30(parameters_ceiling.walkable_slope);
 
 	const freal ceil_boost = MAX(static_cast<freal>(0.0), parameters.ledge_boost);
-	int_params_ceiling.ledge_boost_voxels = (ceil_boost > 0)
-			? CLAMP(static_cast<i32>(std::llround(static_cast<f64>(ceil_boost) / static_cast<f64>(parameters.voxel_cell_size))), 0, 8)
+	int_params_ceiling.ledge_boost_milli = (ceil_boost > 0)
+			? MIN(static_cast<i32>(std::llround((static_cast<f64>(ceil_boost) / static_cast<f64>(parameters.voxel_cell_size)) * ERODE_UNIT)), 16 * ERODE_UNIT)
 			: 0;
 
 	// 3. Quantize input vertices once into integer space centered at raw_center.
@@ -1329,7 +1426,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 				_build_open_spans(curr_ip.agent_height_units, is_ceiling);
 				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units);
-				_boost_ledges(curr_ip.ledge_boost_voxels, curr_ip.agent_height_units, curr_ip.max_kerb_units, curr_ip.link_climb_units, is_ceiling);
+				_boost_ledges(curr_ip.ledge_boost_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, curr_ip.link_climb_units, is_ceiling);
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				_build_regions_monotone();
 				_merge_small_regions(16);
@@ -1338,13 +1435,73 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						tile.rect.position.x, tile.rect.position.y,
 						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
 
+				////
+				_trace_region_contours(contours, !is_ceiling,
+						tile.rect.position.x, tile.rect.position.y,
+						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
+				
+				/*
+				static bool dumped_stair = false;
 				for (u32 i = 0; i < contours.size(); ++i) {
+					const u32 pre_n = contours[i].verts.size();
 					mesh_builder.simplify_contour(contours[i],
 							data.tile_width_units,
 							curr_ip.contour_max_error_units,
 							curr_ip.max_y_deviation_units,
 							curr_ip.contour_max_edge_len_units);
+					if (!dumped_stair && !is_ceiling && contours[i].verts.size() > 16) {
+						dumped_stair = true;
+						log(String("[StairContour] tile=(") + x + "," + y + ") pre=" + pre_n + " post=" + contours[i].verts.size());
+						const u32 lim = MIN(contours[i].verts.size(), 25u);
+						for (u32 k = 0; k < lim; ++k) {
+							const ContourVert &cv = contours[i].verts[k];
+							log(String("  [") + k + "] (" + cv.x + "," + cv.y + "," + cv.z + ") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags);
+						}
+					}
 				}
+*/
+				// Before the tile loop:
+				RegionContour worst_contour;
+				u32 worst_pre_n = 0;
+				i32 worst_tx = 0, worst_ty = 0;
+				
+					   // Inside the tile loop, replacing the old dumped_stair block:
+				for (u32 i = 0; i < contours.size(); ++i) {
+					const u32 pre_n = contours[i].verts.size();
+					mesh_builder.simplify_contour(contours[i],
+							data.tile_width_units,
+							curr_ip.contour_max_error_units,
+							curr_ip.max_y_deviation_units,
+							curr_ip.contour_max_edge_len_units);
+					if (!is_ceiling && contours[i].verts.size() > worst_contour.verts.size()) {
+						worst_contour = contours[i];
+						worst_pre_n = pre_n;
+						worst_tx = x;
+						worst_ty = y;
+					}
+				}
+				
+					   // After the tile loop (before Step 7):
+				if (!worst_contour.verts.is_empty()) {
+					log(String("[WorstContour] tile=(") + worst_tx + "," + worst_ty + ") pre=" + worst_pre_n + " post=" + worst_contour.verts.size());
+					const u32 lim = MIN(worst_contour.verts.size(), 30u);
+					for (u32 k = 0; k < lim; ++k) {
+						const ContourVert &cv = worst_contour.verts[k];
+						log(String("  [") + k + "] (" + cv.x + "," + cv.y + "," + cv.z + ") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags);
+					}
+				}
+
+				/////
+
+				/*
+								for (u32 i = 0; i < contours.size(); ++i) {
+									mesh_builder.simplify_contour(contours[i],
+											data.tile_width_units,
+											curr_ip.contour_max_error_units,
+											curr_ip.max_y_deviation_units,
+											curr_ip.contour_max_edge_len_units);
+								}
+				*/
 
 				mesh_builder.build_tile_polygons(
 						contours,
@@ -1381,12 +1538,12 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 		NavMeshData &mesh = is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh;
 		PostProcess pp;
-		
+
 		// In Baker::bake, inside `for (u32 n = 0; n < 2; n++)` for `!is_ceiling`:
 		if (!is_ceiling) {
 			log(String("[PolyCount] pre_pp=") + mesh.polys.size());
 		}
-		
+
 		pp.process(
 				mesh,
 				curr_parameters.max_verts_per_poly,
@@ -1399,7 +1556,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_altitude,
 				post_fallback_y_dev,
 				post_min_collapse_len);
-		
+
 		if (!is_ceiling) {
 			log(String("[PolyCount] post_pp=") + mesh.polys.size());
 		}
@@ -1431,7 +1588,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 					post_min_altitude,
 					post_fallback_y_dev,
 					post_min_collapse_len);
-			
+
 			log(String("[PolyCount] post_mark_jump=") + mesh.polys.size());
 
 #if 0
