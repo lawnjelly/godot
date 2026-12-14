@@ -458,7 +458,7 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 				}
 
 				const u64 diag_len_sq = IPoint3::dist_sq_xz(a, c);
-				if (has_best) {
+				if (fallback_idx != UINT32_MAX) {
 					if (diag_len_sq > best_diag_len_sq) {
 						continue;
 					}
@@ -469,6 +469,12 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 						}
 					}
 				}
+
+				best_area2 = tri_a2;
+				best_w1 = tri_w1;
+				best_w2 = tri_w2;
+				best_diag_len_sq = diag_len_sq;
+				fallback_idx = i;
 			}
 			if (fallback_idx != UINT32_MAX) {
 				out_tris.push_back({ { rem[(fallback_idx + m - 1) % m], rem[fallback_idx], rem[(fallback_idx + 1) % m] } });
