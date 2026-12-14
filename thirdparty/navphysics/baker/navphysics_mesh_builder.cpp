@@ -5,6 +5,117 @@
 
 namespace NavPhysics {
 
+static inline i64 _mb_floor_div(i64 p_a, i64 p_b) {
+	return (p_a >= 0) ? (p_a / p_b) : ((p_a - p_b + 1) / p_b);
+}
+
+bool MeshBuilder::_sample_region_y(const Baker *p_baker, u16 p_region_id,
+		i64 p_x, i64 p_z, i64 p_expected_y, i32 &r_y) const {
+	if (p_baker == nullptr || p_region_id == 0 || p_baker->open_cells.is_empty()) {
+		return false;
+	}
+	
+	const i64 V = p_baker->int_params_floor.voxel_size_units;
+	const i32 cx = CLAMP(static_cast<i32>(Baker::CORE_MIN) + static_cast<i32>(_mb_floor_div(p_x, V)),
+			0, static_cast<i32>(Baker::WIDTH_VOXELS) - 1);
+	const i32 cz = CLAMP(static_cast<i32>(Baker::CORE_MIN) + static_cast<i32>(_mb_floor_div(p_z, V)),
+			0, static_cast<i32>(Baker::WIDTH_VOXELS) - 1);
+	
+	auto check_cell = [&](i32 vx, i32 vz, bool &r_found, u64 &r_best_dy, i32 &r_best_y) {
+		if (vx < 0 || vx >= static_cast<i32>(Baker::WIDTH_VOXELS) ||
+				vz < 0 || vz >= static_cast<i32>(Baker::WIDTH_VOXELS)) {
+			return;
+		}
+		const Baker::OpenCell &cell = p_baker->open_cells[static_cast<u32>(vz) * Baker::WIDTH_VOXELS + static_cast<u32>(vx)];
+		for (u32 i = 0; i < cell.count; ++i) {
+			const Baker::OpenSpan &os = p_baker->open_spans[cell.index + i];
+			if (os.region_id == p_region_id) {
+				const u64 dy = Math::uabs64(static_cast<i64>(os.y) - p_expected_y);
+				if (!r_found || dy < r_best_dy) {
+					r_found = true;
+					r_best_dy = dy;
+					r_best_y = os.y;
+				}
+			}
+		}
+	};
+	
+	bool found = false;
+	u64 best_dy = UINT64_MAX;
+	i32 best_y = 0;
+	check_cell(cx, cz, found, best_dy, best_y);
+	
+		   // Fallback to immediate 4-neighbors if a simplified edge passes slightly outside a region boundary.
+	if (!found) {
+		constexpr int dx[4] = { -1, 1, 0, 0 };
+		constexpr int dz[4] = { 0, 0, -1, 1 };
+		for (int d = 0; d < 4; ++d) {
+			check_cell(cx + dx[d], cz + dz[d], found, best_dy, best_y);
+		}
+	}
+	
+	if (found) {
+		r_y = best_y;
+	}
+	return found;
+}
+
+u64 MeshBuilder::_segment_surface_y_error(const Baker *p_baker, u16 p_region_id,
+		const IPoint3 &p_a, const IPoint3 &p_b) const {
+	if (p_baker == nullptr || p_region_id == 0) {
+		return 0;
+	}
+	
+	const u64 len_sq = IPoint3::dist_sq_xz(p_a, p_b);
+	if (len_sq == 0) {
+		return 0;
+	}
+	
+	const i64 V = MAX(1, p_baker->int_params_floor.voxel_size_units);
+	const u64 len = Math::isqrt64(len_sq);
+	const u32 num_samples = static_cast<u32>(CLAMP(len / static_cast<u64>(2 * V), static_cast<u64>(4), static_cast<u64>(16)));
+	
+	const i64 dx = static_cast<i64>(p_b.x) - p_a.x;
+	const i64 dy = static_cast<i64>(p_b.y) - p_a.y;
+	const i64 dz = static_cast<i64>(p_b.z) - p_a.z;
+	const i64 den = static_cast<i64>(num_samples);
+	
+	u64 max_err = 0;
+	for (u32 s = 1; s < num_samples; ++s) {
+		const i64 si = static_cast<i64>(s);
+		const i64 sx = static_cast<i64>(p_a.x) + Math::_round_div_i64(si * dx, den);
+		const i64 sy = static_cast<i64>(p_a.y) + Math::_round_div_i64(si * dy, den);
+		const i64 sz = static_cast<i64>(p_a.z) + Math::_round_div_i64(si * dz, den);
+		
+		i32 span_y = 0;
+		if (_sample_region_y(p_baker, p_region_id, sx, sz, sy, span_y)) {
+			const u64 err = Math::uabs64(sy - span_y);
+			if (err > max_err) {
+				max_err = err;
+			}
+		}
+	}
+	return max_err;
+}
+
+u64 MeshBuilder::_ear_surface_y_error(const Baker *p_baker, u16 p_region_id,
+		const IPoint3 &p_a, const IPoint3 &p_b, const IPoint3 &p_c) const {
+	u64 max_err = _segment_surface_y_error(p_baker, p_region_id, p_a, p_c);
+	
+		   // Also check the triangle centroid so triangles spanning a ridge on two slope edges are caught.
+	const i64 cx = (static_cast<i64>(p_a.x) + p_b.x + p_c.x) / 3;
+	const i64 cy = (static_cast<i64>(p_a.y) + p_b.y + p_c.y) / 3;
+	const i64 cz = (static_cast<i64>(p_a.z) + p_b.z + p_c.z) / 3;
+	i32 span_y = 0;
+	if (_sample_region_y(p_baker, p_region_id, cx, cz, cy, span_y)) {
+		const u64 err = Math::uabs64(cy - span_y);
+		if (err > max_err) {
+			max_err = err;
+		}
+	}
+	return max_err;
+}
+
 void MeshBuilder::_point_segment_error_xz_y(const Baker::ContourVert &p, const Baker::ContourVert &a, const Baker::ContourVert &b,
 		u64 max_err_sq, u64 max_y_dev, bool &r_exceeds, u64 &r_xz_dist_sq_q12, u64 &r_y_err_q6) const {
 	const i64 dx = static_cast<i64>(b.x) - a.x;
