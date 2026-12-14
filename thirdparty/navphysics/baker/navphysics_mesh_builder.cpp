@@ -463,13 +463,15 @@ bool MeshBuilder::_point_in_tri_xz(const IPoint3 &p, const IPoint3 &a, const IPo
 	return (d1 >= 0) && (d2 >= 0) && (d3 >= 0);
 }
 
-void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri> &out_tris) const {
+void MeshBuilder::_triangulate_contour(const Baker *p_baker, u16 p_region_id,
+		const Vector<IPoint3> &verts, i32 max_y_deviation_units,
+		i32 link_climb_units, Vector<Tri> &out_tris) const {
 	out_tris.clear();
 	const u32 n = verts.size();
 	if (n < 3) {
 		return;
 	}
-
+	
 	i64 area2 = 0;
 	for (u32 i = 0; i < n; ++i) {
 		const IPoint3 &a = verts[i];
@@ -480,52 +482,76 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 		return;
 	}
 	const i64 sign = (area2 > 0) ? 1 : -1;
-
+	
+		   // Allow contour corner_y MAX offset + normal simplification y tolerance before penalizing.
+	const u64 y_tol = static_cast<u64>(MAX(1, max_y_deviation_units)) + static_cast<u64>(MAX(0, link_climb_units));
+	
 	Vector<u32> rem;
 	rem.resize(n);
 	for (u32 i = 0; i < n; ++i) {
 		rem[i] = i;
 	}
-
+	
 	u32 guard = 0;
 	const u32 max_iters = n * n + 4;
-
+	
 	while (rem.size() > 3 && guard++ < max_iters) {
 		const u32 m = rem.size();
 		bool has_best = false;
+		bool best_tier0 = false;
+		u64 best_y_err = UINT64_MAX;
 		i64 best_area2 = 0;
 		u64 best_w1 = 0, best_w2 = 0;
 		u64 best_diag_len_sq = UINT64_MAX;
 		u32 best_ear_idx = UINT32_MAX;
-
+		
 		for (u32 i = 0; i < m; ++i) {
 			const u32 i_prev = rem[(i + m - 1) % m];
 			const u32 i_curr = rem[i];
 			const u32 i_next = rem[(i + 1) % m];
-
+			
 			const IPoint3 &a = verts[i_prev];
 			const IPoint3 &b = verts[i_curr];
 			const IPoint3 &c = verts[i_next];
-
+			
 			i64 tri_a2 = 0;
 			u64 tri_w1 = 0, tri_w2 = 0;
 			if (!_tri_quality_xz(a, b, c, sign, tri_a2, tri_w1, tri_w2)) {
 				continue;
 			}
-
+			
 			const u64 diag_len_sq = IPoint3::dist_sq_xz(a, c);
+			const u64 ear_y_err = _ear_surface_y_error(p_baker, p_region_id, a, b, c);
+			const bool tier0 = (ear_y_err <= y_tol);
+			
 			if (has_best) {
-				if (diag_len_sq > best_diag_len_sq) {
+				if (best_tier0 && !tier0) {
 					continue;
 				}
-				if (diag_len_sq == best_diag_len_sq) {
-					const int cmp = Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2);
-					if (cmp <= 0) {
-						continue;
+				if (tier0 == best_tier0) {
+					if (!tier0) {
+						if (ear_y_err > best_y_err) {
+							continue;
+						}
+						if (ear_y_err == best_y_err && diag_len_sq > best_diag_len_sq) {
+							continue;
+						}
+						if (ear_y_err == best_y_err && diag_len_sq == best_diag_len_sq &&
+								Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2) <= 0) {
+							continue;
+						}
+					} else {
+						if (diag_len_sq > best_diag_len_sq) {
+							continue;
+						}
+						if (diag_len_sq == best_diag_len_sq &&
+								Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2) <= 0) {
+							continue;
+						}
 					}
 				}
 			}
-
+			
 			bool contains_point = false;
 			for (u32 j = 0; j < m; ++j) {
 				const u32 idx = rem[j];
@@ -537,9 +563,11 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 					break;
 				}
 			}
-
+			
 			if (!contains_point) {
 				has_best = true;
+				best_tier0 = tier0;
+				best_y_err = ear_y_err;
 				best_area2 = tri_a2;
 				best_w1 = tri_w1;
 				best_w2 = tri_w2;
@@ -547,7 +575,7 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 				best_ear_idx = i;
 			}
 		}
-
+		
 		if (best_ear_idx != UINT32_MAX) {
 			const u32 i_prev = rem[(best_ear_idx + m - 1) % m];
 			const u32 i_curr = rem[best_ear_idx];
@@ -556,31 +584,55 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 			rem.remove(best_ear_idx);
 		} else {
 			u32 fallback_idx = UINT32_MAX;
-
+			best_tier0 = false;
+			best_y_err = UINT64_MAX;
+			best_diag_len_sq = UINT64_MAX;
+			
 			for (u32 i = 0; i < m; ++i) {
 				const IPoint3 &a = verts[rem[(i + m - 1) % m]];
 				const IPoint3 &b = verts[rem[i]];
 				const IPoint3 &c = verts[rem[(i + 1) % m]];
-
+				
 				i64 tri_a2 = 0;
 				u64 tri_w1 = 0, tri_w2 = 0;
 				if (!_tri_quality_xz(a, b, c, sign, tri_a2, tri_w1, tri_w2)) {
 					continue;
 				}
-
+				
 				const u64 diag_len_sq = IPoint3::dist_sq_xz(a, c);
+				const u64 ear_y_err = _ear_surface_y_error(p_baker, p_region_id, a, b, c);
+				const bool tier0 = (ear_y_err <= y_tol);
+				
 				if (fallback_idx != UINT32_MAX) {
-					if (diag_len_sq > best_diag_len_sq) {
+					if (best_tier0 && !tier0) {
 						continue;
 					}
-					if (diag_len_sq == best_diag_len_sq) {
-						const int cmp = Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2);
-						if (cmp <= 0) {
-							continue;
+					if (tier0 == best_tier0) {
+						if (!tier0) {
+							if (ear_y_err > best_y_err) {
+								continue;
+							}
+							if (ear_y_err == best_y_err && diag_len_sq > best_diag_len_sq) {
+								continue;
+							}
+							if (ear_y_err == best_y_err && diag_len_sq == best_diag_len_sq &&
+									Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2) <= 0) {
+								continue;
+							}
+						} else {
+							if (diag_len_sq > best_diag_len_sq) {
+								continue;
+							}
+							if (diag_len_sq == best_diag_len_sq &&
+									Math::compare_sin_turn(tri_a2, tri_w1, tri_w2, best_area2, best_w1, best_w2) <= 0) {
+								continue;
+							}
 						}
 					}
 				}
-
+				
+				best_tier0 = tier0;
+				best_y_err = ear_y_err;
 				best_area2 = tri_a2;
 				best_w1 = tri_w1;
 				best_w2 = tri_w2;
@@ -595,7 +647,7 @@ void MeshBuilder::_triangulate_contour(const Vector<IPoint3> &verts, Vector<Tri>
 			}
 		}
 	}
-
+	
 	if (rem.size() == 3) {
 		if (IPoint3::cross_xz(verts[rem[0]], verts[rem[1]], verts[rem[2]]) * sign > 0) {
 			out_tris.push_back({ { rem[0], rem[1], rem[2] } });
