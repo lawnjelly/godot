@@ -655,11 +655,13 @@ void MeshBuilder::_triangulate_contour(const Baker *p_baker, u16 p_region_id,
 	}
 }
 
-void MeshBuilder::_flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri> &tris, i32 max_y_deviation_units) const {
+void MeshBuilder::_flip_edges_delaunay(const Baker *p_baker, u16 p_region_id,
+		const Vector<IPoint3> &verts, Vector<Tri> &tris,
+		i32 max_y_deviation_units, i32 link_climb_units) const {
 	if (tris.size() < 2) {
 		return;
 	}
-
+	
 	i64 area2 = 0;
 	for (u32 i = 0; i < verts.size(); ++i) {
 		const IPoint3 &a = verts[i];
@@ -667,20 +669,21 @@ void MeshBuilder::_flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri>
 		area2 += static_cast<i64>(a.x) * b.z - static_cast<i64>(b.x) * a.z;
 	}
 	const i64 sign = (area2 > 0) ? 1 : -1;
-
+	const u64 y_tol = static_cast<u64>(MAX(1, max_y_deviation_units)) + static_cast<u64>(MAX(0, link_climb_units));
+	
 	auto make_edge = [](u32 u, u32 v) -> u64 {
 		return (static_cast<u64>(u) << 32) | static_cast<u64>(v);
 	};
-
+	
 	struct EdgeHalf {
 		u32 tri;
 		u32 opp;
 	};
-
+	
 	const u32 max_passes = tris.size() * 4;
 	for (u32 pass = 0; pass < max_passes; ++pass) {
 		bool flipped = false;
-
+		
 		std::unordered_map<u64, EdgeHalf> edge_map;
 		edge_map.reserve(tris.size() * 3);
 		for (u32 t = 0; t < tris.size(); ++t) {
@@ -690,13 +693,13 @@ void MeshBuilder::_flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri>
 				edge_map[make_edge(u, v)] = { t, (k + 2) % 3 };
 			}
 		}
-
+		
 		for (u32 t0 = 0; t0 < tris.size(); ++t0) {
 			for (u32 k0 = 0; k0 < 3; ++k0) {
 				const u32 u = tris[t0].v[k0];
 				const u32 v = tris[t0].v[(k0 + 1) % 3];
 				const u32 a = tris[t0].v[(k0 + 2) % 3];
-
+				
 				auto it = edge_map.find(make_edge(v, u));
 				if (it == edge_map.end()) {
 					continue;
@@ -709,46 +712,62 @@ void MeshBuilder::_flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri>
 				if (a == d) {
 					continue;
 				}
-
+				
 				i64 oa0 = 0, oa1 = 0, na0 = 0, na1 = 0;
 				u64 ow1_0 = 0, ow2_0 = 0, ow1_1 = 0, ow2_1 = 0;
 				u64 nw1_0 = 0, nw2_0 = 0, nw1_1 = 0, nw2_1 = 0;
-
+				
 				if (!_tri_quality_xz(verts[a], verts[u], verts[d], sign, na0, nw1_0, nw2_0) ||
 						!_tri_quality_xz(verts[d], verts[v], verts[a], sign, na1, nw1_1, nw2_1)) {
 					continue;
 				}
-
-				const bool old0_ok = _tri_quality_xz(verts[a], verts[u], verts[v], sign, oa0, ow1_0, ow2_0);
-				const bool old1_ok = _tri_quality_xz(verts[d], verts[v], verts[u], sign, oa1, ow1_1, ow2_1);
-
-				const bool use_new0 = Math::compare_sin_turn(na0, nw1_0, nw2_0, na1, nw1_1, nw2_1) <= 0;
-				const i64 new_a2 = use_new0 ? na0 : na1;
-				const u64 new_w1 = use_new0 ? nw1_0 : nw1_1;
-				const u64 new_w2 = use_new0 ? nw2_0 : nw2_1;
-
-				if (old0_ok && old1_ok) {
-					const bool use_old0 = Math::compare_sin_turn(oa0, ow1_0, ow2_0, oa1, ow1_1, ow2_1) <= 0;
-					const i64 old_a2 = use_old0 ? oa0 : oa1;
-					const u64 old_w1 = use_old0 ? ow1_0 : ow1_1;
-					const u64 old_w2 = use_old0 ? ow2_0 : ow2_1;
-
-					const Math::U128 new_c_sq = Math::U128::mul_u64(static_cast<u64>(new_a2), static_cast<u64>(new_a2));
-					const Math::U128 old_c_sq = Math::U128::mul_u64(static_cast<u64>(old_a2), static_cast<u64>(old_a2));
-					const Math::U128 new_p = Math::U128::mul_u64(new_w1, new_w2);
-					const Math::U128 old_p = Math::U128::mul_u64(old_w1, old_w2);
-
-					// Require new_sin^2 * 65536 > old_sin^2 * 65538 (hysteresis against co-circular ping-pong).
-					if (Math::mul_cmp_u128(new_c_sq << 16, old_p, (old_c_sq << 16) + (old_c_sq << 1), new_p) <= 0) {
+				
+				const u32 quad[4] = { a, u, d, v };
+				const bool is_coplanar = PolyGeom::is_poly_coplanar_y(verts.ptr(), quad, 4, static_cast<u64>(MAX(0, max_y_deviation_units)));
+				
+				if (!is_coplanar) {
+					// Only flip across a non-coplanar quad if the old diagonal/tris deviate from the surface
+					// and the flipped diagonal/tris follow it cleanly (asymmetric check prevents ping-pong).
+					const u64 old_err = MAX(
+							_ear_surface_y_error(p_baker, p_region_id, verts[u], verts[a], verts[v]),
+							_ear_surface_y_error(p_baker, p_region_id, verts[v], verts[d], verts[u]));
+					if (old_err <= y_tol) {
 						continue;
 					}
+					
+					const u64 new_err = MAX(
+							_ear_surface_y_error(p_baker, p_region_id, verts[a], verts[u], verts[d]),
+							_ear_surface_y_error(p_baker, p_region_id, verts[d], verts[v], verts[a]));
+					if (new_err > y_tol) {
+						continue;
+					}
+				} else {
+					const bool old0_ok = _tri_quality_xz(verts[a], verts[u], verts[v], sign, oa0, ow1_0, ow2_0);
+					const bool old1_ok = _tri_quality_xz(verts[d], verts[v], verts[u], sign, oa1, ow1_1, ow2_1);
+					
+					const bool use_new0 = Math::compare_sin_turn(na0, nw1_0, nw2_0, na1, nw1_1, nw2_1) <= 0;
+					const i64 new_a2 = use_new0 ? na0 : na1;
+					const u64 new_w1 = use_new0 ? nw1_0 : nw1_1;
+					const u64 new_w2 = use_new0 ? nw2_0 : nw2_1;
+					
+					if (old0_ok && old1_ok) {
+						const bool use_old0 = Math::compare_sin_turn(oa0, ow1_0, ow2_0, oa1, ow1_1, ow2_1) <= 0;
+						const i64 old_a2 = use_old0 ? oa0 : oa1;
+						const u64 old_w1 = use_old0 ? ow1_0 : ow1_1;
+						const u64 old_w2 = use_old0 ? ow2_0 : ow2_1;
+						
+						const Math::U128 new_c_sq = Math::U128::mul_u64(static_cast<u64>(new_a2), static_cast<u64>(new_a2));
+						const Math::U128 old_c_sq = Math::U128::mul_u64(static_cast<u64>(old_a2), static_cast<u64>(old_a2));
+						const Math::U128 new_p = Math::U128::mul_u64(new_w1, new_w2);
+						const Math::U128 old_p = Math::U128::mul_u64(old_w1, old_w2);
+						
+							   // Require new_sin^2 * 65536 > old_sin^2 * 65538 (hysteresis against co-circular ping-pong).
+						if (Math::mul_cmp_u128(new_c_sq << 16, old_p, (old_c_sq << 16) + (old_c_sq << 1), new_p) <= 0) {
+							continue;
+						}
+					}
 				}
-
-				const u32 quad[4] = { a, u, d, v };
-				if (!PolyGeom::is_poly_coplanar_y(verts.ptr(), quad, 4, static_cast<u64>(max_y_deviation_units))) {
-					continue;
-				}
-
+				
 				tris[t0] = { { a, u, d } };
 				tris[t1] = { { d, v, a } };
 				flipped = true;
@@ -758,7 +777,7 @@ void MeshBuilder::_flip_edges_delaunay(const Vector<IPoint3> &verts, Vector<Tri>
 				break;
 			}
 		}
-
+		
 		if (!flipped) {
 			break;
 		}
