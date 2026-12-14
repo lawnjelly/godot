@@ -1419,8 +1419,15 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i
 
 			if (!splits.is_empty()) {
 				splits.sort();
+				u32 last_split_v = u;
 				for (u32 s = 0; s < splits.size(); ++s) {
-					new_poly_verts.push_back({ splits[s].v_idx, eflag });
+					const u32 sv = splits[s].v_idx;
+					if (IPoint3::dist_sq_xz(r_mesh.vertices[sv], r_mesh.vertices[last_split_v]) <= xz_eps_sq ||
+							IPoint3::dist_sq_xz(r_mesh.vertices[sv], B) <= xz_eps_sq) {
+						continue;
+					}
+					new_poly_verts.push_back({ sv, eflag });
+					last_split_v = sv;
 				}
 			}
 		}

@@ -78,7 +78,7 @@ void NPBakeParams_Mesh::_bind_methods() {
 
 	ADD_GROUP("Options", "option_");
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "option_erode_ledges"), "set_bool_param", "get_bool_param", NPBakeParams_Mesh::BOOL_PARAM_ERODE_LEDGES);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "option_ledge_boost", PROPERTY_HINT_RANGE, "0.005,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_LEDGE_BOOST);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "option_ledge_boost", PROPERTY_HINT_RANGE, "0.0,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_LEDGE_BOOST);
 }
 
 NPBakeParams_Mesh::Data::Data() {

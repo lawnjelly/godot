@@ -1381,6 +1381,12 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 		NavMeshData &mesh = is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh;
 		PostProcess pp;
+		
+		// In Baker::bake, inside `for (u32 n = 0; n < 2; n++)` for `!is_ceiling`:
+		if (!is_ceiling) {
+			log(String("[PolyCount] pre_pp=") + mesh.polys.size());
+		}
+		
 		pp.process(
 				mesh,
 				curr_parameters.max_verts_per_poly,
@@ -1393,6 +1399,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_altitude,
 				post_fallback_y_dev,
 				post_min_collapse_len);
+		
+		if (!is_ceiling) {
+			log(String("[PolyCount] post_pp=") + mesh.polys.size());
+		}
 
 		const bool has_jumps = (curr_ip.max_jump_height_units > 0) ||
 				(curr_parameters.max_drop_height >= 0) ||
@@ -1421,6 +1431,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 					post_min_altitude,
 					post_fallback_y_dev,
 					post_min_collapse_len);
+			
+			log(String("[PolyCount] post_mark_jump=") + mesh.polys.size());
 
 #if 0
 			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
