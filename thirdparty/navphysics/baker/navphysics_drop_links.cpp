@@ -164,8 +164,6 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 		}
 
 		bool blocked_horizontally = false;
-		bool has_solid_hit = false;
-		i64 highest_solid_y = INT64_MIN;
 
 		for (int dz = -r_vox; dz <= r_vox && !blocked_horizontally; ++dz) {
 			for (int dx = -r_vox; dx <= r_vox; ++dx) {
@@ -185,18 +183,27 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 						blocked_horizontally = true;
 						break;
 					}
-					if (static_cast<i64>(ns.y_max) <= body_min) {
-						if (!has_solid_hit || static_cast<i64>(ns.y_max) > highest_solid_y) {
-							highest_solid_y = ns.y_max;
-							has_solid_hit = true;
-						}
-					}
 				}
 			}
 		}
 
 		if (blocked_horizontally) {
 			break;
+		}
+
+		// Only check the landing column (cx, cz) for an intermediate floor/roof above the landing span,
+		// so off-grid roof staircase voxels within r_vox don't self-block the drop.
+		bool has_solid_hit = false;
+		i64 highest_solid_y = INT64_MIN;
+		const Baker::Line &cl = p_baker.voxels.get_line(static_cast<u32>(cz) * grid_dim + static_cast<u32>(cx));
+		for (u32 k = 0; k < cl.spans.size(); ++k) {
+			const Baker::LSpan &ns = cl.spans[k];
+			if (static_cast<i64>(ns.y_max) <= body_min) {
+				if (!has_solid_hit || static_cast<i64>(ns.y_max) > highest_solid_y) {
+					highest_solid_y = ns.y_max;
+					has_solid_hit = true;
+				}
+			}
 		}
 
 		const Baker::OpenCell &pcell = p_baker.open_cells[static_cast<u32>(cz) * grid_dim + static_cast<u32>(cx)];
