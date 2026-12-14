@@ -919,67 +919,69 @@ u32 MeshBuilder::_get_or_add_welded_vertex(Baker::NavMeshData &mesh, WeldMap &we
 	return new_idx;
 }
 
-void MeshBuilder::build_tile_polygons(const Vector<Baker::RegionContour> &p_contours,
+void MeshBuilder::build_tile_polygons(const Baker *p_baker,
+		const Vector<Baker::RegionContour> &p_contours,
 		Baker::NavMeshData &out_mesh,
 		WeldMap &weld_map,
 		i32 tile_core_origin_x, i32 tile_core_origin_z,
 		u32 max_verts_per_poly, i32 max_y_deviation_units,
-		u32 min_sin_sq_q30) const {
+		i32 link_climb_units, u32 min_sin_sq_q30) const {
 	Vector<IPoint3> c_pts;
 	Vector<Tri> tris;
 	Vector<Vector<u32>> local_polys;
-
+	
 	for (u32 c = 0; c < p_contours.size(); ++c) {
 		const Vector<Baker::ContourVert> &cverts = p_contours[c].verts;
 		if (cverts.size() < 3) {
 			continue;
 		}
-
+		
 		c_pts.resize(cverts.size());
 		for (u32 k = 0; k < cverts.size(); ++k) {
 			c_pts[k] = IPoint3(cverts[k].x, cverts[k].y, cverts[k].z);
 		}
-
-		_triangulate_contour(c_pts, tris);
-		_flip_edges_delaunay(c_pts, tris, max_y_deviation_units);
+		
+		const u16 region_id = p_contours[c].region_id;
+		_triangulate_contour(p_baker, region_id, c_pts, max_y_deviation_units, link_climb_units, tris);
+		_flip_edges_delaunay(p_baker, region_id, c_pts, tris, max_y_deviation_units, link_climb_units);
 		_merge_tris_to_convex_polys(c_pts, tris, max_verts_per_poly, max_y_deviation_units, min_sin_sq_q30, local_polys);
-
+		
 		for (u32 p = 0; p < local_polys.size(); ++p) {
 			const Vector<u32> &poly = local_polys[p];
 			if (poly.size() < 3) {
 				continue;
 			}
-
+			
 			const u32 first_index = out_mesh.poly_verts.size();
 			const u32 cvert_count = cverts.size();
-
-			// Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
+			
+				   // Reverse order (k from poly.size()-1 down to 0) so output is CW for Godot 3.x.
 			for (u32 k = poly.size(); k > 0; --k) {
 				const u32 c_curr = poly[k - 1];
 				const u32 c_next = poly[(k >= 2) ? (k - 2) : (poly.size() - 1)];
-
+				
 				const u8 eflag = (c_curr == ((c_next + 1) % cvert_count)) ? cverts[c_curr].edge_flags : 0;
-
+				
 				const Baker::ContourVert &cv = cverts[c_curr];
 				const IPoint3 world_pt(
 						tile_core_origin_x + cv.x,
 						cv.y,
 						tile_core_origin_z + cv.z);
 				const u32 v_idx = _get_or_add_welded_vertex(out_mesh, weld_map, world_pt);
-
+				
 				if (out_mesh.poly_verts.size() == first_index || out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].vert != v_idx) {
 					out_mesh.poly_verts.push_back({ v_idx, eflag });
 				} else {
 					out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].edge_flags = eflag;
 				}
 			}
-
+			
 			u32 num_indices = out_mesh.poly_verts.size() - first_index;
 			if (num_indices > 1 && out_mesh.poly_verts[out_mesh.poly_verts.size() - 1].vert == out_mesh.poly_verts[first_index].vert) {
 				out_mesh.poly_verts.remove(out_mesh.poly_verts.size() - 1);
 				num_indices--;
 			}
-
+			
 			i64 area2 = 0;
 			if (num_indices >= 3) {
 				for (u32 k = 0; k < num_indices; ++k) {
@@ -988,7 +990,7 @@ void MeshBuilder::build_tile_polygons(const Vector<Baker::RegionContour> &p_cont
 					area2 += static_cast<i64>(a.x) * b.z - static_cast<i64>(b.x) * a.z;
 				}
 			}
-
+			
 			if (num_indices >= 3 && area2 > 0) {
 				Baker::NavPoly nav_poly;
 				nav_poly.first_index = first_index;

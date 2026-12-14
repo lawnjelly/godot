@@ -45,11 +45,11 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 	if (boost_radius_milli < ERODE_UNIT) {
 		return;
 	}
-	
+
 	const u32 grid_dim = WIDTH_VOXELS;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
-	
+
 	struct BoostSlot {
 		i32 y = 0;
 		i32 dist = 0;
@@ -57,23 +57,23 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		i32 max_y = INT32_MAX;
 		i32 next = -1;
 	};
-	
+
 	struct BoostNode {
 		u32 x = 0;
 		u32 z = 0;
 		u32 slot_idx = 0;
 		i32 dist = 0;
 	};
-	
+
 	Vector<i32> cell_head;
 	cell_head.resize(NUM_VOXELS);
 	for (u32 i = 0; i < NUM_VOXELS; ++i) {
 		cell_head[i] = -1;
 	}
-	
+
 	Vector<BoostSlot> slots;
 	Vector<BoostNode> heap;
-	
+
 	auto heap_push = [&](const BoostNode &p_node) {
 		u32 idx = heap.size();
 		heap.push_back(p_node);
@@ -88,7 +88,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			idx = parent;
 		}
 	};
-	
+
 	auto heap_pop = [&]() -> BoostNode {
 		const BoostNode top = heap[0];
 		const u32 last = heap.size() - 1;
@@ -115,8 +115,8 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		}
 		return top;
 	};
-	
-		   // Seed from walkable floor/ceiling spans that have valid agent_height clearance.
+
+	// Seed from walkable floor/ceiling spans that have valid agent_height clearance.
 	for (u32 z = 0; z < grid_dim; ++z) {
 		for (u32 x = 0; x < grid_dim; ++x) {
 			const u32 cid = z * grid_dim + x;
@@ -154,22 +154,22 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			}
 		}
 	}
-	
+
 	if (heap.is_empty()) {
 		return;
 	}
-	
+
 	auto try_boost_cell = [&](i32 nx_i, i32 nz_i, i32 sy, i32 ndist, bool &r_passable) -> void {
 		r_passable = false;
 		if (nx_i < 0 || nx_i >= static_cast<i32>(grid_dim) ||
 				nz_i < 0 || nz_i >= static_cast<i32>(grid_dim)) {
 			return;
 		}
-		
+
 		const u32 nx = static_cast<u32>(nx_i);
 		const u32 nz = static_cast<u32>(nz_i);
 		const u32 n_cid = nz * grid_dim + nx;
-		
+
 		i32 match_si = -1;
 		bool has_height_conflict = false;
 		for (i32 si = cell_head[n_cid]; si != -1; si = slots[si].next) {
@@ -190,7 +190,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		} else if (has_height_conflict) {
 			return;
 		}
-		
+
 		const Line &nl = voxels.get_line(n_cid);
 		bool blocked = false;
 		i64 lowest_above = INT64_MAX;
@@ -198,13 +198,13 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		const i64 body_min_walk = static_cast<i64>(sy) + link_climb_units;
 		const i64 body_min_unwalk = static_cast<i64>(sy) + merge_eps_units;
 		const i64 body_max = static_cast<i64>(sy) + agent_height_units;
-		
+
 		for (u32 k = 0; k < nl.spans.size(); ++k) {
 			const LSpan &ns = nl.spans[k];
 			const i64 f_ymin = is_ceiling ? -static_cast<i64>(ns.y_max) : static_cast<i64>(ns.y_min);
 			const i64 f_ymax = is_ceiling ? -static_cast<i64>(ns.y_min) : static_cast<i64>(ns.y_max);
 			const bool same_walkable = is_ceiling ? ns.walkable_bottom : ns.walkable_top;
-			
+
 			if (!same_walkable && f_ymax > body_min_unwalk && f_ymin < body_max) {
 				blocked = true;
 				break;
@@ -223,14 +223,14 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		if (blocked) {
 			return;
 		}
-		
+
 		const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - sy);
 		if (clearance < agent_height_units) {
 			return;
 		}
-		
+
 		const i32 max_safe_y = (lowest_above == INT64_MAX) ? INT32_MAX : static_cast<i32>(lowest_above - agent_height_units);
-		
+
 		r_passable = true;
 		if (match_si != -1) {
 			slots[match_si].y = sy;
@@ -240,25 +240,25 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			heap_push({ nx, nz, static_cast<u32>(match_si), ndist });
 			return;
 		}
-		
+
 		const u32 new_slot_idx = slots.size();
 		slots.push_back({ sy, ndist, min_safe_y, max_safe_y, cell_head[n_cid] });
 		cell_head[n_cid] = static_cast<i32>(new_slot_idx);
 		heap_push({ nx, nz, new_slot_idx, ndist });
 	};
-	
+
 	while (!heap.is_empty()) {
 		const BoostNode curr = heap_pop();
 		if (curr.dist > slots[curr.slot_idx].dist) {
 			continue;
 		}
-		
+
 		const i32 sy = slots[curr.slot_idx].y;
 		const i32 ndist = curr.dist + ERODE_UNIT;
 		if (ndist > boost_radius_milli) {
 			continue;
 		}
-		
+
 		for (int dir = 0; dir < 4; ++dir) {
 			const i32 nx = static_cast<i32>(curr.x) + dx[dir];
 			const i32 nz = static_cast<i32>(curr.z) + dz[dir];
@@ -267,7 +267,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			if (!passable) {
 				continue;
 			}
-			
+
 			const i32 ddist = curr.dist + ERODE_DIAG;
 			if (ddist <= boost_radius_milli) {
 				const int perp_a = (dir < 2) ? 2 : 0;
@@ -278,16 +278,16 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			}
 		}
 	}
-	
-		   // Smooth y across dilated (dist > 0) slots so Voronoi seams on sloped roofs
-		   // don't step by > link_climb_units or > max_y_deviation_units.
+
+	// Smooth y across dilated (dist > 0) slots so Voronoi seams on sloped roofs
+	// don't step by > link_climb_units or > max_y_deviation_units.
 	const u64 smooth_max_dy = static_cast<u64>(link_climb_units) * 2;
 	Vector<i32> next_y;
 	next_y.resize(slots.size());
 	for (u32 si = 0; si < slots.size(); ++si) {
 		next_y[si] = slots[si].y;
 	}
-	
+
 	constexpr int SMOOTH_PASSES = 6;
 	for (int pass = 0; pass < SMOOTH_PASSES; ++pass) {
 		for (u32 z = 0; z < grid_dim; ++z) {
@@ -300,7 +300,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 					const i32 cy = slots[si].y;
 					i64 sum_y = cy;
 					i64 weight_sum = 1;
-					
+
 					for (int dir = 0; dir < 4; ++dir) {
 						const i32 nx = static_cast<i32>(x) + dx[dir];
 						const i32 nz = static_cast<i32>(z) + dz[dir];
@@ -318,7 +318,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 							}
 						}
 					}
-					
+
 					const i64 half_w = weight_sum >> 1;
 					const i32 avg_y = static_cast<i32>((sum_y >= 0) ? ((sum_y + half_w) / weight_sum) : ((sum_y - half_w) / weight_sum));
 					next_y[si] = CLAMP(avg_y, slots[si].min_y, slots[si].max_y);
@@ -331,8 +331,8 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			}
 		}
 	}
-	
-		   // Write dilated walkable spans back into voxels and re-consolidate modified columns.
+
+	// Write dilated walkable spans back into voxels and re-consolidate modified columns.
 	for (u32 cid = 0; cid < NUM_VOXELS; ++cid) {
 		bool added = false;
 		for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
@@ -1536,26 +1536,32 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						tile.rect.position.x, tile.rect.position.y,
 						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
 
-				/*
-				static bool dumped_stair = false;
 				for (u32 i = 0; i < contours.size(); ++i) {
-					const u32 pre_n = contours[i].verts.size();
 					mesh_builder.simplify_contour(contours[i],
 							data.tile_width_units,
 							curr_ip.contour_max_error_units,
 							curr_ip.max_y_deviation_units,
 							curr_ip.contour_max_edge_len_units);
-					if (!dumped_stair && !is_ceiling && contours[i].verts.size() > 16) {
-						dumped_stair = true;
-						log(String("[StairContour] tile=(") + x + "," + y + ") pre=" + pre_n + " post=" + contours[i].verts.size());
-						const u32 lim = MIN(contours[i].verts.size(), 25u);
-						for (u32 k = 0; k < lim; ++k) {
-							const ContourVert &cv = contours[i].verts[k];
-							log(String("  [") + k + "] (" + cv.x + "," + cv.y + "," + cv.z + ") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags);
-						}
-					}
 				}
-*/
+
+				mesh_builder.build_tile_polygons(
+						this,
+						contours,
+						is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh,
+						is_ceiling ? weld_map_ceiling : weld_map_floor,
+						tile.rect.position.x,
+						tile.rect.position.y,
+						parameters.max_verts_per_poly,
+						curr_ip.max_y_deviation_units,
+						curr_ip.link_climb_units,
+						curr_ip.min_sin_sq_q30);
+#if 0				
+				
+				////
+				_trace_region_contours(contours, !is_ceiling,
+						tile.rect.position.x, tile.rect.position.y,
+						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
+
 				
 				// Before the tile loop:
 				RegionContour worst_contour;
@@ -1608,6 +1614,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						parameters.max_verts_per_poly,
 						curr_ip.max_y_deviation_units,
 						curr_ip.min_sin_sq_q30);
+#endif
 			}
 		}
 	}
