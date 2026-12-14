@@ -12,7 +12,7 @@ class DropLinks {
 			u32 &r_edge_idx, int &r_ex, int &r_ez);
 
 public:
-	static bool is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir);
+	static bool is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir, i32 p_min_jump_dy = 0);
 
 	static void collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir,
 			i32 p_tile_origin_x, i32 p_tile_origin_z, i32 p_min_jump_dy,

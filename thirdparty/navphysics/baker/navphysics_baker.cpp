@@ -262,9 +262,9 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 						}
 						v.y = corner_y;
 						v.neighbor_reg = n_reg;
-
+						
 						v.edge_flags = 0;
-						if (p_mark_jump_down && n_reg == 0 && DropLinks::is_jump_down_edge(*this, curr_idx, curr_x, curr_z, cw_dir)) {
+						if (p_mark_jump_down && n_reg == 0 && DropLinks::is_jump_down_edge(*this, curr_idx, curr_x, curr_z, cw_dir, p_min_jump_dy)) {
 							v.edge_flags |= EDGE_JUMP_DOWN;
 							if (r_drop_probes != nullptr) {
 								DropLinks::collect_edge_probes(*this, curr_idx, curr_x, curr_z, cw_dir,

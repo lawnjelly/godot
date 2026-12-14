@@ -47,7 +47,8 @@ bool DropLinks::_find_physical_ledge(const Baker &p_baker, u32 p_span_idx, u32 p
 
 	if (p_baker.parameters.erode_ledges) {
 		const i32 V = p_baker.int_params_floor.voxel_size_units;
-		const u32 max_steps = static_cast<u32>((p_baker.int_params_floor.agent_radius_units + V - 1) / V) + 2;
+		const u32 r_vox = static_cast<u32>((p_baker.int_params_floor.agent_radius_units + V - 1) / V);
+		const u32 max_steps = (2 * r_vox) + 3;
 		u32 steps = 0;
 		while (p_baker.open_spans[r_edge_idx].con[con_dir] != UINT32_MAX && steps < max_steps) {
 			const u32 next_idx = p_baker.open_spans[r_edge_idx].con[con_dir];
@@ -64,7 +65,7 @@ bool DropLinks::_find_physical_ledge(const Baker &p_baker, u32 p_span_idx, u32 p
 	return p_baker.open_spans[r_edge_idx].con[con_dir] == UINT32_MAX;
 }
 
-bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir) {
+bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir, i32 p_min_jump_dy) {
 	constexpr u32 grid_dim = 192;
 	constexpr int CW_DX[4] = { -1, 0, 1, 0 };
 	constexpr int CW_DZ[4] = { 0, 1, 0, -1 };
@@ -99,6 +100,7 @@ bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x,
 	}
 
 	// 2. Require a walkable landing surface below (check 1..2 voxels out to handle sloped box sides).
+	const i64 min_drop = MAX(static_cast<i64>(p_baker.int_params_floor.max_climb_units), static_cast<i64>(p_min_jump_dy));
 	for (int probe = 1; probe <= 2; ++probe) {
 		const int px = ex + step_dx * probe;
 		const int pz = ez + step_dz * probe;
@@ -110,7 +112,7 @@ bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x,
 		for (u32 j = 0; j < pcell.count; ++j) {
 			const Baker::OpenSpan &landing = p_baker.open_spans[pcell.index + j];
 			const i64 drop = static_cast<i64>(edge_span.y) - landing.y;
-			if (drop > p_baker.int_params_floor.max_climb_units &&
+			if (drop > min_drop &&
 					(p_baker.int_params_floor.max_drop_height_units <= 0 || drop <= p_baker.int_params_floor.max_drop_height_units)) {
 				return true;
 			}
@@ -144,8 +146,11 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 	const int r_vox = (p_baker.int_params_floor.agent_radius_units > 0)
 			? ((p_baker.int_params_floor.agent_radius_units + V - 1) / V)
 			: 0;
-	const int r_vox_sq = r_vox * r_vox;
-	const int max_probe = r_vox + 4;
+	const int r_clear_units = MAX(0, p_baker.int_params_floor.agent_radius_units - (V >> 1));
+	const int r_clear_vox = r_clear_units / V;
+	const int r_clear_vox_sq = r_clear_vox * r_clear_vox;
+	// 1.5 * r_vox + 4 covers ~1.414 * r_vox cardinal erosion on 45-degree flat roofs + contour simplification.
+	const int max_probe = ((3 * r_vox + 1) / 2) + 4;
 
 	const i64 body_min = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.wall_eps_units;
 	const i64 body_max = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.agent_height_units;
@@ -158,20 +163,24 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 	for (int probe = 1; probe <= max_probe; ++probe) {
 		const int cx = ex + step_dx * probe;
 		const int cz = ez + step_dz * probe;
-		if (cx - r_vox < 0 || cx + r_vox >= static_cast<int>(grid_dim) ||
-				cz - r_vox < 0 || cz + r_vox >= static_cast<int>(grid_dim)) {
+		if (cx < 0 || cx >= static_cast<int>(grid_dim) ||
+				cz < 0 || cz >= static_cast<int>(grid_dim)) {
 			break;
 		}
 
 		bool blocked_horizontally = false;
 
-		for (int dz = -r_vox; dz <= r_vox && !blocked_horizontally; ++dz) {
-			for (int dx = -r_vox; dx <= r_vox; ++dx) {
-				if (dx * dx + dz * dz > r_vox_sq) {
+		for (int dz = -r_clear_vox; dz <= r_clear_vox && !blocked_horizontally; ++dz) {
+			for (int dx = -r_clear_vox; dx <= r_clear_vox; ++dx) {
+				if (dx * dx + dz * dz > r_clear_vox_sq) {
 					continue;
 				}
 				const int vx = cx + dx;
 				const int vz = cz + dz;
+				if (vx < 0 || vx >= static_cast<int>(grid_dim) ||
+						vz < 0 || vz >= static_cast<int>(grid_dim)) {
+					continue;
+				}
 				if ((vx - ex) * step_dx + (vz - ez) * step_dz <= 0) {
 					continue;
 				}
@@ -191,8 +200,6 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 			break;
 		}
 
-		// Only check the landing column (cx, cz) for an intermediate floor/roof above the landing span,
-		// so off-grid roof staircase voxels within r_vox don't self-block the drop.
 		bool has_solid_hit = false;
 		i64 highest_solid_y = INT64_MIN;
 		const Baker::Line &cl = p_baker.voxels.get_line(static_cast<u32>(cz) * grid_dim + static_cast<u32>(cx));
@@ -310,7 +317,7 @@ void DropLinks::resolve_drop_polys(const Baker &p_baker, const Vector<Baker::Dro
 		probe_grid[to_cell_z(ep.z) * GRID_DIM + to_cell_x(ep.x)].push_back(i);
 	}
 
-	const u64 y_tol = static_cast<u64>(p_baker.int_params_floor.max_y_deviation_units + p_baker.int_params_floor.link_climb_units);
+	const u64 y_tol = static_cast<u64>(2 * p_baker.int_params_floor.max_y_deviation_units + p_baker.int_params_floor.link_climb_units);
 	const i64 match_dist = static_cast<i64>(p_baker.int_params_floor.contour_max_error_units) + 2 * static_cast<i64>(p_baker.int_params_floor.voxel_size_units);
 	const u64 match_dist_sq = static_cast<u64>(match_dist) * static_cast<u64>(match_dist);
 
