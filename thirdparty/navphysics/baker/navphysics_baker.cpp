@@ -262,7 +262,7 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 						}
 						v.y = corner_y;
 						v.neighbor_reg = n_reg;
-						
+
 						v.edge_flags = 0;
 						if (p_mark_jump_down && n_reg == 0 && DropLinks::is_jump_down_edge(*this, curr_idx, curr_x, curr_z, cw_dir, p_min_jump_dy)) {
 							v.edge_flags |= EDGE_JUMP_DOWN;
@@ -1013,6 +1013,8 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	int_params_floor.max_y_deviation_units = to_units_pos(parameters.max_y_deviation, 1);
 	int_params_floor.merge_eps_units = to_units_pos(static_cast<freal>(1e-4), 1);
 	int_params_floor.wall_eps_units = MIN(to_units_pos(static_cast<freal>(0.02), 1), MAX(1, int_params_floor.agent_height_units / 4));
+	const freal max_kerb_world = MAX(static_cast<freal>(0.02), parameters.max_kerb);
+	int_params_floor.max_kerb_units = MAX(int_params_floor.wall_eps_units, MIN(to_units_pos(max_kerb_world, 1), MAX(1, int_params_floor.agent_height_units / 2)));
 	int_params_floor.contour_max_error_units = MAX(1, static_cast<i32>(std::llround(static_cast<f64>(parameters.contour_max_error_voxels) * voxel_size_units)));
 	int_params_floor.contour_max_edge_len_units = (parameters.contour_max_edge_length > 0) ? to_units_pos(parameters.contour_max_edge_length, voxel_size_units) : 0;
 	int_params_floor.cos_max_slope_sq_q30 = Math::cos_deg_to_sq_q30(parameters.walkable_slope);
@@ -1158,7 +1160,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 				_build_open_spans(curr_ip.agent_height_units, is_ceiling);
 				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units);
-				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.wall_eps_units, is_ceiling);
+				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				_build_regions_monotone();
 				_merge_small_regions(16);
 

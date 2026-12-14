@@ -148,6 +148,7 @@ public:
 		freal agent_radius = 0.25;
 		freal agent_height = 1.0;
 		freal max_climb = 0.25;
+		freal max_kerb = 0.15; // Max obstacle/lip height ignored by wall erosion and drop checks.
 		freal max_jump_height = 1; // Max upward jump onto a ledge (<= 0 disables jump-up marking)
 		freal max_drop_height = 0; // Max downward drop off a ledge (<= 0 allows any drop with a floor below)
 		freal max_jump_distance = 0.5; // Max XZ distance in world space between jump edges (<= 0 disables edge-to-edge jump links)
@@ -194,6 +195,7 @@ private:
 		i32 max_y_deviation_units = 1;
 		i32 merge_eps_units = 1;
 		i32 wall_eps_units = 1;
+		i32 max_kerb_units = 1;
 		i32 contour_max_error_units = 1;
 		i32 contour_max_edge_len_units = 0;
 		u32 cos_max_slope_sq_q30 = 0;

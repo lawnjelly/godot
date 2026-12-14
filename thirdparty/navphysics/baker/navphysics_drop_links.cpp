@@ -90,7 +90,7 @@ bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x,
 
 	// 1. Reject if a wall or overhang blocks the agent's body at the edge.
 	const Baker::Line &nl = p_baker.voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
-	const i64 body_min = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.wall_eps_units;
+	const i64 body_min = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.max_kerb_units;
 	const i64 body_max = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.agent_height_units;
 	for (u32 k = 0; k < nl.spans.size(); ++k) {
 		const Baker::LSpan &ns = nl.spans[k];
@@ -152,7 +152,7 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 	// 1.5 * r_vox + 4 covers ~1.414 * r_vox cardinal erosion on 45-degree flat roofs + contour simplification.
 	const int max_probe = ((3 * r_vox + 1) / 2) + 4;
 
-	const i64 body_min = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.wall_eps_units;
+	const i64 body_min = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.max_kerb_units;
 	const i64 body_max = static_cast<i64>(edge_span.y) + p_baker.int_params_floor.agent_height_units;
 
 	const IPoint3 edge_world_pos(
