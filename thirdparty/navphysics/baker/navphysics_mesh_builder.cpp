@@ -92,7 +92,7 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 		const Baker::ContourVert &v_next = contour.verts[(i + 1) % n];
 
 		const bool portal_change = (v.neighbor_reg != v_next.neighbor_reg) || (v.edge_flags != v_next.edge_flags);
-
+		
 		const bool on_x0 = (v.x <= 0) && (v_prev.x <= 0) && (v_next.x <= 0);
 		const bool on_x1 = (v.x >= tile_w) && (v_prev.x >= tile_w) && (v_next.x >= tile_w);
 		const bool on_z0 = (v.z <= 0) && (v_prev.z <= 0) && (v_next.z <= 0);
