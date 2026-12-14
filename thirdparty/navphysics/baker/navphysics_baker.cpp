@@ -40,8 +40,7 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
-void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units, i32 max_kerb_units,
-		i32 link_climb_units, i32 merge_eps_units, bool is_ceiling) {
+void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units, i32 link_climb_units, i32 merge_eps_units, bool is_ceiling) {
 	if (boost_radius_milli < ERODE_UNIT) {
 		return;
 	}
@@ -156,23 +155,28 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 	if (heap.is_empty()) {
 		return;
 	}
-
+	
 	auto try_boost_cell = [&](i32 nx_i, i32 nz_i, i32 sy, i32 ndist, bool &r_passable) -> void {
 		r_passable = false;
 		if (nx_i < 0 || nx_i >= static_cast<i32>(grid_dim) ||
 				nz_i < 0 || nz_i >= static_cast<i32>(grid_dim)) {
 			return;
 		}
-
+		
 		const u32 nx = static_cast<u32>(nx_i);
 		const u32 nz = static_cast<u32>(nz_i);
 		const u32 n_cid = nz * grid_dim + nx;
-
+		
 		i32 match_si = -1;
+		bool has_height_conflict = false;
 		for (i32 si = cell_head[n_cid]; si != -1; si = slots[si].next) {
-			if (Math::uabs64(static_cast<i64>(slots[si].y) - sy) <= static_cast<u64>(link_climb_units)) {
+			const u64 dy = Math::uabs64(static_cast<i64>(slots[si].y) - sy);
+			if (dy <= static_cast<u64>(link_climb_units)) {
 				match_si = si;
 				break;
+			}
+			if (dy < static_cast<u64>(agent_height_units)) {
+				has_height_conflict = true;
 			}
 		}
 		if (match_si != -1) {
@@ -180,20 +184,28 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			if (slots[match_si].dist == 0 || ndist >= slots[match_si].dist) {
 				return;
 			}
+		} else if (has_height_conflict) {
+			return;
 		}
-
+		
 		const Line &nl = voxels.get_line(n_cid);
 		bool blocked = false;
 		i64 lowest_above = INT64_MAX;
-		const i64 body_min = static_cast<i64>(sy) + max_kerb_units;
+		const i64 body_min_walk = static_cast<i64>(sy) + link_climb_units;
+		const i64 body_min_unwalk = static_cast<i64>(sy) + merge_eps_units;
 		const i64 body_max = static_cast<i64>(sy) + agent_height_units;
-
+		
 		for (u32 k = 0; k < nl.spans.size(); ++k) {
 			const LSpan &ns = nl.spans[k];
 			const i64 f_ymin = is_ceiling ? -static_cast<i64>(ns.y_max) : static_cast<i64>(ns.y_min);
 			const i64 f_ymax = is_ceiling ? -static_cast<i64>(ns.y_min) : static_cast<i64>(ns.y_max);
-
-			if (f_ymax > body_min && f_ymin < body_max) {
+			const bool same_walkable = is_ceiling ? ns.walkable_bottom : ns.walkable_top;
+			
+			if (!same_walkable && f_ymax > body_min_unwalk && f_ymin < body_max) {
+				blocked = true;
+				break;
+			}
+			if (same_walkable && f_ymax > body_min_walk && f_ymin < body_max) {
 				blocked = true;
 				break;
 			}
@@ -204,12 +216,12 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		if (blocked) {
 			return;
 		}
-
+		
 		const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - sy);
 		if (clearance < agent_height_units) {
 			return;
 		}
-
+		
 		r_passable = true;
 		if (match_si != -1) {
 			slots[match_si].y = sy;
@@ -217,7 +229,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			heap_push({ nx, nz, static_cast<u32>(match_si), ndist });
 			return;
 		}
-
+		
 		const u32 new_slot_idx = slots.size();
 		slots.push_back({ sy, ndist, cell_head[n_cid] });
 		cell_head[n_cid] = static_cast<i32>(new_slot_idx);
@@ -1416,12 +1428,12 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			if (!parameters.erode_ledges && int_params_floor.ledge_boost_milli >= ERODE_UNIT) {
 				_dilate_ledge_voxels(int_params_floor.ledge_boost_milli, int_params_floor.agent_height_units,
-						int_params_floor.max_kerb_units, int_params_floor.link_climb_units,
+						int_params_floor.link_climb_units,
 						int_params_floor.merge_eps_units, false);
 			}
 			if (int_params_ceiling.ledge_boost_milli >= ERODE_UNIT) {
 				_dilate_ledge_voxels(int_params_ceiling.ledge_boost_milli, int_params_ceiling.agent_height_units,
-						int_params_ceiling.max_kerb_units, int_params_ceiling.link_climb_units,
+						int_params_ceiling.link_climb_units,
 						int_params_ceiling.merge_eps_units, true);
 			}
 
