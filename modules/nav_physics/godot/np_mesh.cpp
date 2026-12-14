@@ -1063,9 +1063,11 @@ bool NPMesh::bake(Node *p_node) {
 			Ref<NPBakeParams_Agent> rpa = get_bake_params_agent();
 
 			bake_params.voxel_cell_size = rpm->get_param(NPBakeParams_Mesh::PARAM_CELL_SIZE);
+			bake_params.ledge_boost = rpm->get_param(NPBakeParams_Mesh::PARAM_LEDGE_BOOST);
 			bake_params.agent_height = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
 			bake_params.agent_radius = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_RADIUS);
 			bake_params.max_climb = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB);
+			bake_params.max_kerb = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_KERB);
 			bake_params.walkable_slope = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
 			bake_params.max_jump_height = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
 			bake_params.max_drop_height = rpa->get_param(NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);

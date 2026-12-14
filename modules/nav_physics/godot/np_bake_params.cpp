@@ -4,6 +4,7 @@ void NPBakeParams_Agent::_bind_methods() {
 	BIND_ENUM_CONSTANT(PARAM_AGENT_HEIGHT);
 	BIND_ENUM_CONSTANT(PARAM_AGENT_RADIUS);
 	BIND_ENUM_CONSTANT(PARAM_AGENT_MAX_CLIMB);
+	BIND_ENUM_CONSTANT(PARAM_AGENT_MAX_KERB);
 	BIND_ENUM_CONSTANT(PARAM_AGENT_MAX_SLOPE);
 
 	ClassDB::bind_method(D_METHOD("set_param", "param", "value"), &NPBakeParams_Agent::set_param);
@@ -12,6 +13,7 @@ void NPBakeParams_Agent::_bind_methods() {
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "height", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_HEIGHT);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "radius", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_RADIUS);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_climb", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_CLIMB);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_kerb", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_KERB);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_slope", PROPERTY_HINT_RANGE, "0.0,90.0,0.01"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_SLOPE);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_jump", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_JUMP);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_drop", PROPERTY_HINT_RANGE, "0.0,50.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Agent::PARAM_AGENT_MAX_DROP);
@@ -21,6 +23,7 @@ NPBakeParams_Agent::Data::Data() {
 	params[PARAM_AGENT_HEIGHT] = 1.5;
 	params[PARAM_AGENT_RADIUS] = 0.5;
 	params[PARAM_AGENT_MAX_CLIMB] = 0.25;
+	params[PARAM_AGENT_MAX_KERB] = 0.15;
 	params[PARAM_AGENT_MAX_SLOPE] = 45;
 	params[PARAM_AGENT_MAX_JUMP] = 2;
 	params[PARAM_AGENT_MAX_DROP] = 0; // unbounded.
@@ -30,7 +33,8 @@ NPBakeParams_Agent::Data::Data() {
 
 void NPBakeParams_Mesh::_bind_methods() {
 	BIND_ENUM_CONSTANT(PARAM_CELL_SIZE);
-	BIND_ENUM_CONSTANT(PARAM_CELL_HEIGHT);
+	BIND_ENUM_CONSTANT(PARAM_LEDGE_BOOST);
+	//BIND_ENUM_CONSTANT(PARAM_CELL_HEIGHT);
 	BIND_ENUM_CONSTANT(PARAM_REGION_MIN_SIZE);
 	BIND_ENUM_CONSTANT(PARAM_REGION_MERGE_SIZE);
 	BIND_ENUM_CONSTANT(PARAM_EDGE_MAX_LENGTH);
@@ -55,7 +59,7 @@ void NPBakeParams_Mesh::_bind_methods() {
 
 	ADD_GROUP("Cells", "cell_");
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_size", PROPERTY_HINT_RANGE, "0.005,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_SIZE);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_height", PROPERTY_HINT_RANGE, "0.01,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_HEIGHT);
+	//ADD_PROPERTYI(PropertyInfo(Variant::REAL, "cell_height", PROPERTY_HINT_RANGE, "0.01,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_CELL_HEIGHT);
 
 	ADD_GROUP("Regions", "region_");
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "region_min_size", PROPERTY_HINT_RANGE, "0.0,150.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_REGION_MIN_SIZE);
@@ -74,11 +78,13 @@ void NPBakeParams_Mesh::_bind_methods() {
 
 	ADD_GROUP("Options", "option_");
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "option_erode_ledges"), "set_bool_param", "get_bool_param", NPBakeParams_Mesh::BOOL_PARAM_ERODE_LEDGES);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "option_ledge_boost", PROPERTY_HINT_RANGE, "0.005,10.0,0.01,or_greater"), "set_param", "get_param", NPBakeParams_Mesh::PARAM_LEDGE_BOOST);
 }
 
 NPBakeParams_Mesh::Data::Data() {
 	params[PARAM_CELL_SIZE] = 0.25;
-	params[PARAM_CELL_HEIGHT] = 0.25;
+	params[PARAM_LEDGE_BOOST] = 0.5;
+	//params[PARAM_CELL_HEIGHT] = 0.25;
 	params[PARAM_REGION_MIN_SIZE] = 2;
 	params[PARAM_REGION_MERGE_SIZE] = 20;
 	params[PARAM_EDGE_MAX_LENGTH] = 12;
