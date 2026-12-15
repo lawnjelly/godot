@@ -136,6 +136,8 @@ private:
 
 	void _calculate_extension_params(Mesh &r_mesh);
 	void bake_fixed_point_verts(Mesh &r_dest);
+	void bake_derive_float_verts(Mesh &r_dest);
+	
 	void find_links(Mesh &r_dest);
 	void find_walls(Mesh &r_dest);
 	void find_extended_aabb(Mesh &r_mesh);
