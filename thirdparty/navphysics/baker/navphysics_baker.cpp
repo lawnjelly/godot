@@ -1465,8 +1465,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		r_mesh.bound.aabb = world_aabb;
 		r_mesh.bound.quantize_bits = parameters.quantize_bits;
 		r_mesh.bound.quantize_half_range = half_range;
-		r_mesh.bound.quantize_scale = q_scale;
-		r_mesh.bound.quantize_inv_scale = q_inv_scale;
+		r_mesh.bound.quantize_scale_64 = q_scale;
+		r_mesh.bound.quantize_inv_scale_64 = q_inv_scale;
+		r_mesh.bound.prepare();
 	};
 	init_mesh_meta(r_out_floor_mesh);
 	init_mesh_meta(r_out_ceiling_mesh);

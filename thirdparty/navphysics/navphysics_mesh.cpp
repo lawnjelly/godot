@@ -247,7 +247,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 	u64 dist_from_bb_sq = bound.distance_squared(p_pt_FP);
 
 	// Calculate in 64 bit.
-	freal dist_from_bb = (double)_fp_to_f32_scale * dist_from_bb_sq;
+	freal dist_from_bb = (double)model_bound.quantize_inv_scale * dist_from_bb_sq;
 
 	// Quick reject.
 	if (dist_from_bb > r_best_fit) {
@@ -265,7 +265,8 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 			r_agent.set_wall_id(UINT32_MAX);
 			r_agent.set_2d_pos(p_pt_FP);
 
-			i32 fp_height = (poly_height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+			//i32 fp_height = (poly_height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+			i32 fp_height = (poly_height - model_bound.aabb.position.y) * model_bound.quantize_scale;
 			r_agent.set_height(fp_height);
 		}
 		return;
@@ -2272,7 +2273,8 @@ i32 Mesh::find_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_c
 	freal height = find_float_height_on_poly_plane(p_poly_id, p_pt, p_ceiling);
 
 	// Convert local float height to fixed point.
-	height = (height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+	//height = (height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+	height = (height - model_bound.aabb.position.y) * model_bound.quantize_scale_64;
 	return Math::round32(height);
 }
 

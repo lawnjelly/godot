@@ -454,8 +454,8 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBou
 		u32 ind_j = p_mesh.indices[p_first_index + j];
 		u32 ind_i = p_mesh.indices[p_first_index + i];
 
-		FPoint3 pi = p_bound.to_model_space(p_mesh.verts[ind_i]);
-		FPoint3 pj = p_bound.to_model_space(p_mesh.verts[ind_j]);
+		FPoint3 pi = p_bound.to_model_space_64(p_mesh.verts[ind_i]);
+		FPoint3 pj = p_bound.to_model_space_64(p_mesh.verts[ind_j]);
 
 		//center += pi;
 
@@ -469,7 +469,7 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBou
 		NP_WARN_PRINT("Loader::_is_bake_poly_valid : poly with invalid normal detected.");
 		for (int i = 0; i < p_num_indices; i++) {
 			u32 ind_i = p_mesh.indices[p_first_index + i];
-			FPoint3 pi = p_bound.to_model_space(p_mesh.verts[ind_i]);
+			FPoint3 pi = p_bound.to_model_space_64(p_mesh.verts[ind_i]);
 			log(String("\t\t") + i + " : " + pi);
 		}
 		return false;
@@ -836,11 +836,11 @@ void Loader::bake_derive_float_verts(Mesh &r_dest) {
 	NP_DEV_ASSERT(r_dest.model_bound.aabb.size != FPoint3());
 	
 	for (u32 i = 0; i < num_floor_verts; i++) {
-		r_dest.floor.fverts3[i] = r_dest.model_bound.to_model_space(r_dest.get_vert(i));
+		r_dest.floor.fverts3[i] = r_dest.model_bound.to_model_space_64(r_dest.get_vert(i));
 	}
 
 	for (u32 i = 0; i < num_ceiling_verts; i++) {
-		r_dest.ceiling.fverts3[i] = r_dest.model_bound.to_model_space(r_dest.get_vert(i, true));
+		r_dest.ceiling.fverts3[i] = r_dest.model_bound.to_model_space_64(r_dest.get_vert(i, true));
 	}
 }
 
@@ -870,6 +870,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	NP_LLOG(String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
 
 	// Find the largest dimension.
+	/*
 	freal aabb_max_size = MAX(aabb.size.x, aabb.size.z);
 	aabb_max_size = MAX(aabb.size.y, aabb_max_size);
 
@@ -884,7 +885,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 
 	NP_LLOG(String("_fp_to_f32_offset ") + r_dest._fp_to_f32_offset);
 	NP_LLOG(String("_fp_to_f32_scale ") + r_dest._fp_to_f32_scale);
-
+*/
 	r_dest._aabb = aabb;
 
 	// find the poly fixed point centers
@@ -1240,10 +1241,10 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 		d.connections[c].wall_ids = count ? data.connections[c].wall_ids.ptr() : nullptr;
 	}
 
-	d.fixed_point_to_float_offset = p_mesh._fp_to_f32_offset;
-	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
-	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
-	d.float_to_fixed_point_scale = p_mesh._f32_to_fp_scale;
+//	d.fixed_point_to_float_offset = p_mesh._fp_to_f32_offset;
+//	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
+//	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
+//	d.float_to_fixed_point_scale = p_mesh._f32_to_fp_scale;
 	d.aabb = p_mesh._aabb;
 
 	return true;
@@ -1334,8 +1335,9 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	RAW_LOADER_READ_FIELD(fpoint3, bound.aabb.size);
 	RAW_LOADER_READ_FIELD(u32, bound.quantize_bits);
 	RAW_LOADER_READ_FIELD(i32, bound.quantize_half_range);
-	RAW_LOADER_READ_FIELD(f64, bound.quantize_scale);
-	RAW_LOADER_READ_FIELD(f64, bound.quantize_inv_scale);
+	RAW_LOADER_READ_FIELD(f64, bound.quantize_scale_64);
+	RAW_LOADER_READ_FIELD(f64, bound.quantize_inv_scale_64);
+	md.bound.prepare();
 	log_load("ModelBound read OK.");
 
 #undef RAW_LOADER_READ_FIELD
@@ -1417,7 +1419,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	// Reconstruct FVerts from IVerts.
 	for (u32 n = 0; n < md.floor.num_verts; n++) {
-		verts[n] = md.bound.to_model_space(iverts[n]);
+		verts[n] = md.bound.to_model_space_64(iverts[n]);
 	}
 
 	for (u32 n = 0; n < md.floor.num_indices; n++) {
@@ -1452,7 +1454,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	// Reconstruct FVerts from IVerts.
 	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
-		ceil_verts[n] = md.bound.to_model_space(ceil_iverts[n]);
+		ceil_verts[n] = md.bound.to_model_space_64(ceil_iverts[n]);
 	}
 
 	for (u32 n = 0; n < md.ceiling.num_indices; n++) {
@@ -1613,8 +1615,8 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_fpoint3(_save_data, md.bound.aabb.size);
 	RawLoader::write_u32(_save_data, md.bound.quantize_bits);
 	RawLoader::write_i32(_save_data, md.bound.quantize_half_range);
-	RawLoader::write_f64(_save_data, md.bound.quantize_scale);
-	RawLoader::write_f64(_save_data, md.bound.quantize_inv_scale);
+	RawLoader::write_f64(_save_data, md.bound.quantize_scale_64);
+	RawLoader::write_f64(_save_data, md.bound.quantize_inv_scale_64);
 
 	RawLoader::write_fpoint3(_save_data, md.fixed_point_to_float_offset);
 	RawLoader::write_f32(_save_data, md.fixed_point_to_float_scale);
@@ -1715,19 +1717,15 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 
 	r_mesh.extension_data.agent_radius = p_data.agent_radius;
 	r_mesh.extension_data.agent_height = p_data.agent_height;
-
+	
+	r_mesh._aabb = p_data.aabb;
+	r_mesh.model_bound = p_data.bound;
+	
 	// FLOOR
 	load_working_data_submesh(p_data.floor, r_mesh.floor);
 	r_mesh._polys_extra.resize(p_data.floor.num_polys);
 	// CEILING
 	load_working_data_submesh(p_data.ceiling, r_mesh.ceiling);
-
-	r_mesh._f32_to_fp_offset = p_data.float_to_fixed_point_offset;
-	r_mesh._f32_to_fp_scale = p_data.float_to_fixed_point_scale;
-	r_mesh._fp_to_f32_offset = p_data.fixed_point_to_float_offset;
-	r_mesh._fp_to_f32_scale = p_data.fixed_point_to_float_scale;
-
-	r_mesh._aabb = p_data.aabb;
 
 	// Connecting walls
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {

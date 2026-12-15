@@ -197,6 +197,7 @@ public:
 	//	};
 
 	bool is_valid() const { return data.is_valid; }
+	const ModelBound &get_model_bound() const {return model_bound;}
 
 private:
 	CompactMesh::Params mesh_params;
@@ -255,11 +256,11 @@ private:
 		}
 	} drop_data;
 
-	freal _f32_to_fp_scale;
-	FPoint3 _f32_to_fp_offset;
+//	freal _f32_to_fp_scale;
+//	FPoint3 _f32_to_fp_offset;
 
-	freal _fp_to_f32_scale;
-	FPoint3 _fp_to_f32_offset;
+//	freal _fp_to_f32_scale;
+//	FPoint3 _fp_to_f32_offset;
 
 	AABB _aabb;
 	AABB _extended_aabb;
@@ -408,46 +409,53 @@ protected:
 
 	// Conversion helpers.
 public:
-	i32 dist_float_to_fixed_point(freal p_dest) const {
-		return Math::round32(p_dest * _f32_to_fp_scale);
+	i32 dist_float_to_fixed_point(freal p_dist) const {
+		//return Math::round32(p_dist * _f32_to_fp_scale);
+		return Math::round32(p_dist * model_bound.quantize_scale);
 	}
 
 	IPoint3 dist_float_to_fixed_point(const FPoint3 &p_pt) const {
-		return IPoint3::round_from(p_pt * _f32_to_fp_scale);
+		//return IPoint3::round_from(p_pt * _f32_to_fp_scale);
+		return IPoint3::round_from(p_pt * model_bound.quantize_scale);
 	}
 
 	IPoint2 dist_float_to_fixed_point(const FPoint2 &p_pt) const {
-		return IPoint2::round_from(p_pt * _f32_to_fp_scale);
+		//return IPoint2::round_from(p_pt * _f32_to_fp_scale);
+		return IPoint2::round_from(p_pt * model_bound.quantize_scale);
 	}
 
 	freal dist_fixed_point_to_float(i32 p_v) const {
-		return p_v * _fp_to_f32_scale;
+		//return p_v * _fp_to_f32_scale;
+		return p_v * model_bound.quantize_inv_scale;
 	}
 
 	FPoint3 dist_fixed_point_to_float(const IPoint3 &p_pt) const {
 		FPoint3 pt = p_pt.to_f32();
-		return pt * _fp_to_f32_scale;
+		//return pt * _fp_to_f32_scale;
+		return pt * model_bound.quantize_inv_scale;
 	}
 
 	FPoint2 dist_fixed_point_to_float(const IPoint2 &p_pt) const {
 		FPoint2 pt = p_pt.to_f32();
-		return pt * _fp_to_f32_scale;
+		return pt * model_bound.quantize_inv_scale;
 	}
 
 	IPoint3 float_to_fixed_point(const FPoint3 &p_pt) const {
-		FPoint3 res;
-		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
-		res.y = (p_pt.y + _f32_to_fp_offset.y) * _f32_to_fp_scale;
-		res.z = (p_pt.z + _f32_to_fp_offset.z) * _f32_to_fp_scale;
-		return IPoint3::round_from(res);
+		return model_bound.to_integer_space(p_pt);
+//		FPoint3 res;
+//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
+//		res.y = (p_pt.y + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+//		res.z = (p_pt.z + _f32_to_fp_offset.z) * _f32_to_fp_scale;
+//		return IPoint3::round_from(res);
 	}
 
 	FPoint3 fixed_point_to_float(const IPoint3 p_pt) const {
-		FPoint3 res;
-		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
-		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.y;
-		res.z = (p_pt.z * _fp_to_f32_scale) + _fp_to_f32_offset.z;
-		return res;
+		return model_bound.to_model_space(p_pt);
+//		FPoint3 res;
+//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
+//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.y;
+//		res.z = (p_pt.z * _fp_to_f32_scale) + _fp_to_f32_offset.z;
+//		return res;
 	}
 
 protected:
@@ -456,17 +464,19 @@ protected:
 	//	}
 
 	IPoint2 float2_to_fixed_point2(const FPoint2 p_pt) const {
-		IPoint2 res;
-		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
-		res.y = (p_pt.y + _f32_to_fp_offset.z) * _f32_to_fp_scale;
-		return res;
+		return model_bound.to_integer_space(p_pt);
+//		IPoint2 res;
+//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
+//		res.y = (p_pt.y + _f32_to_fp_offset.z) * _f32_to_fp_scale;
+//		return res;
 	}
 
 	FPoint2 fixed_point2_to_float2(const IPoint2 p_pt) const {
-		FPoint2 res;
-		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
-		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.z;
-		return res;
+		return model_bound.to_model_space(p_pt);
+//		FPoint2 res;
+//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
+//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.z;
+//		return res;
 	}
 
 	FPoint3 fixed_point2_to_float(const IPoint2 p_pt) const {

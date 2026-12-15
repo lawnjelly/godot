@@ -122,9 +122,9 @@ public:
 
 		FPoint3 to_world(const IPoint3 &p_pt) const {
 			return FPoint3(
-					static_cast<freal>(static_cast<f64>(bound.aabb.position.x) + static_cast<f64>(static_cast<i64>(p_pt.x) + bound.quantize_half_range) * bound.quantize_inv_scale),
-					static_cast<freal>(static_cast<f64>(bound.aabb.position.y) + static_cast<f64>(static_cast<i64>(p_pt.y) + bound.quantize_half_range) * bound.quantize_inv_scale),
-					static_cast<freal>(static_cast<f64>(bound.aabb.position.z) + static_cast<f64>(static_cast<i64>(p_pt.z) + bound.quantize_half_range) * bound.quantize_inv_scale));
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.x) + static_cast<f64>(static_cast<i64>(p_pt.x) + bound.quantize_half_range) * bound.quantize_inv_scale_64),
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.y) + static_cast<f64>(static_cast<i64>(p_pt.y) + bound.quantize_half_range) * bound.quantize_inv_scale_64),
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.z) + static_cast<f64>(static_cast<i64>(p_pt.z) + bound.quantize_half_range) * bound.quantize_inv_scale_64));
 		}
 
 		void clear() {

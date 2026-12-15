@@ -20,7 +20,7 @@ struct [[nodiscard]] IRect2 {
 		position.zero();
 		size.zero();
 	}
-	
+
 	static IRect2 from_inclusive_points(const IPoint2 &p_min, const IPoint2 &p_max) {
 		return IRect2(p_min, (p_max - p_min) + IPoint2(1, 1));
 	}
@@ -28,8 +28,8 @@ struct [[nodiscard]] IRect2 {
 		const IPoint2 e = end();
 		return (p_min.x < e.x) && (p_max.x >= position.x) &&
 				(p_min.y < e.y) && (p_max.y >= position.y);
-	}	
-	
+	}
+
 	// Exclusive.
 	bool clamp_from_zero(const IPoint2 &p_max_size) {
 		if (position.x < 0) {
@@ -301,6 +301,18 @@ struct [[nodiscard]] AABB {
 	FPoint3 position;
 	FPoint3 size;
 
+	FPoint3 get_center() const {
+		return position + (size * (freal)0.5);
+	}
+	FPoint3 get_center_64() const {
+		FPoint3 res;
+		for (u32 c = 0; c < 3; c++) {
+			f64 v = (f64)position.coord[c];
+			v += (f64)size.coord[c] * 0.5;
+			res.coord[c] = v;
+		}
+		return res;
+	}
 	freal get_volume() const { return size.x * size.y * size.z; }
 	void zero() {
 		position.zero();
@@ -308,14 +320,13 @@ struct [[nodiscard]] AABB {
 	}
 	freal end_coord(u32 p_coord) const { return position.coord[p_coord] + size.coord[p_coord]; }
 	FPoint3 end() const { return position + size; }
-	
-	void grow(freal p_change)
-	{
+
+	void grow(freal p_change) {
 		FPoint3 change(p_change, p_change, p_change);
 		position -= change;
 		size += (change * 2);
 	}
-	
+
 	void expand_to(const FPoint3 &p_vector) {
 		FPoint3 begin = position;
 		FPoint3 end = position + size;
@@ -430,10 +441,10 @@ struct [[nodiscard]] AABB {
 
 		return true;
 	}
-	
+
 	freal get_max_extent() const {
 		return MAX(size.x, MAX(size.y, size.z));
-	}	
+	}
 };
 
 } // namespace NavPhysics
