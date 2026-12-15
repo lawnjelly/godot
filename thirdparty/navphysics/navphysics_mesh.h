@@ -6,6 +6,7 @@
 #include "navphysics_agent.h"
 #include "navphysics_poi.h"
 #include "navphysics_pointf.h"
+#include "navphysics_common.h"
 #include "navphysics_pointi.h"
 #include "navphysics_poly_finder.h"
 #include "navphysics_rect.h"
@@ -46,7 +47,9 @@ struct CompactMesh {
 
 	Data floor;
 	Data ceiling;
-
+	
+	ModelBound bound;
+	
 	Span<DropEdge> drop_edges;
 	Span<u32> drop_polys;
 	Span<JumpEdge> jump_edges;
@@ -74,7 +77,7 @@ struct CompactMeshData {
 	Data ceiling;
 	
 	// Integer to model space.
-	
+	ModelBound bound;
 
 	Vector<CompactMesh::DropEdge> drop_edges;
 	Vector<u32> drop_polys;
@@ -84,6 +87,7 @@ struct CompactMeshData {
 	void to_compact_mesh(CompactMesh &r_mesh) const {
 		floor.to_compact_mesh(r_mesh.floor);
 		ceiling.to_compact_mesh(r_mesh.ceiling);
+		r_mesh.bound = bound;
 		r_mesh.drop_edges = drop_edges.span();
 		r_mesh.drop_polys = drop_polys.span();
 		r_mesh.jump_edges = jump_edges.span();
@@ -129,6 +133,8 @@ class Mesh {
 
 	SubMesh ceiling;
 	SubMesh floor;
+	
+	ModelBound model_bound;
 
 	TVector<u32> _links;
 	TVector<Wall> _walls;
@@ -294,6 +300,7 @@ public:
 		drop_data.clear();
 		jump_data.clear();
 		data.is_valid = false;
+		model_bound.reset();
 	}
 
 	const AABB &get_extended_aabb() const { return _extended_aabb; }

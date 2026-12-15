@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 113
+#define NAVPHYSICS_FILE_VERSION 114
 
 namespace NavPhysics {
 
@@ -64,6 +64,19 @@ bool RawLoader::read_f32(const u8 **pp_data, u32 &r_bytes_left, f32 &r_value) {
 	// Big / little endian?
 	r_value = *pval;
 	*pp_data += 4;
+	return true;
+}
+
+bool RawLoader::read_f64(const u8 **pp_data, u32 &r_bytes_left, f64 &r_value) {
+	if (r_bytes_left < 8) {
+		log("RawLoader failed to read f64.");
+		return false;
+	}
+
+	const f64 *pval = (const f64 *)*pp_data;
+	// Big / little endian?
+	r_value = *pval;
+	*pp_data += 8;
 	return true;
 }
 
@@ -133,6 +146,18 @@ void RawLoader::write_i32(TVector<uint8_t> &r_data, i32 p_val) {
 
 void RawLoader::write_f32(TVector<uint8_t> &r_data, f32 p_val) {
 	uint8_t *p = (uint8_t *)&p_val;
+	r_data.push_back(*p++);
+	r_data.push_back(*p++);
+	r_data.push_back(*p++);
+	r_data.push_back(*p);
+}
+
+void RawLoader::write_f64(TVector<uint8_t> &r_data, f64 p_val) {
+	uint8_t *p = (uint8_t *)&p_val;
+	r_data.push_back(*p++);
+	r_data.push_back(*p++);
+	r_data.push_back(*p++);
+	r_data.push_back(*p++);
 	r_data.push_back(*p++);
 	r_data.push_back(*p++);
 	r_data.push_back(*p++);
@@ -1181,6 +1206,8 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 		dsm->poly_num_indices = dest_poly_num_indices->ptr();
 	}
 
+	d.bound = p_mesh.model_bound;
+
 	d.agent_radius = p_mesh.extension_data.agent_radius;
 	d.agent_height = p_mesh.extension_data.agent_height;
 
@@ -1292,6 +1319,27 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	if (!md.floor.num_polys)
 		return false;
 
+
+#define RAW_LOADER_READ_FIELD(TYPE, DATA)                             \
+	do {                                                              \
+		if (!RawLoader::read_##TYPE(&p_data, p_num_bytes, md.DATA)) { \
+			log("Failed to read " #DATA ".");                         \
+			return false;                                             \
+		}                                                             \
+	} while (0)
+	
+	
+	// ModelBound.
+	RAW_LOADER_READ_FIELD(fpoint3, bound.aabb.position);
+	RAW_LOADER_READ_FIELD(fpoint3, bound.aabb.size);
+	RAW_LOADER_READ_FIELD(u32, bound.quantize_bits);
+	RAW_LOADER_READ_FIELD(i32, bound.quantize_half_range);
+	RAW_LOADER_READ_FIELD(f64, bound.quantize_scale);
+	RAW_LOADER_READ_FIELD(f64, bound.quantize_inv_scale);
+	log_load("ModelBound read OK.");
+
+#undef RAW_LOADER_READ_FIELD
+	
 	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.fixed_point_to_float_offset)) {
 		log("Failed to read fixed_point_to_float_offset.");
 		return false;
@@ -1490,7 +1538,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	md.drop_edges = drop_edges.span();
 	md.drop_polys = drop_polys.span();
-	
+
 	md.jump_edges = jump_edges.span();
 	md.jump_link_polys = jump_link_polys.span();
 
@@ -1547,6 +1595,14 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 		RawLoader::write_u32(_save_data, md.connections[c].count);
 		log(String("Wrote ") + md.connections[c].count + " " + g_wall_conn_descs[c].name + " walls.");
 	}
+
+	// ModelBound.
+	RawLoader::write_fpoint3(_save_data, md.bound.aabb.position);
+	RawLoader::write_fpoint3(_save_data, md.bound.aabb.size);
+	RawLoader::write_u32(_save_data, md.bound.quantize_bits);
+	RawLoader::write_i32(_save_data, md.bound.quantize_half_range);
+	RawLoader::write_f64(_save_data, md.bound.quantize_scale);
+	RawLoader::write_f64(_save_data, md.bound.quantize_inv_scale);
 
 	RawLoader::write_fpoint3(_save_data, md.fixed_point_to_float_offset);
 	RawLoader::write_f32(_save_data, md.fixed_point_to_float_scale);
@@ -1690,7 +1746,7 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 	// Drop edges / polys.
 	r_mesh.drop_data.edges = Vector(p_data.drop_edges);
 	r_mesh.drop_data.polys = Vector(p_data.drop_polys);
-	
+
 	// Jump links.
 	r_mesh.jump_data.internal_jump_links = Vector(p_data.jump_edges);
 	r_mesh.jump_data.jump_link_wall_ids = Vector(p_data.jump_link_polys);
@@ -1753,6 +1809,7 @@ bool Loader::bake_mesh(const CompactMesh &p_source_mesh, Mesh &r_mesh) {
 		goto failed;
 	}
 
+	r_mesh.model_bound = p_source_mesh.bound;
 	bake_fixed_point_verts(r_mesh);
 
 	// The poly bounds and finder for the ceiling only need to be done once.

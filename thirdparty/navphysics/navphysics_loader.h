@@ -13,6 +13,7 @@ public:
 	static bool read_u32(const u8 **pp_data, u32 &r_bytes_left, u32 &r_value);
 	static bool read_i32(const u8 **pp_data, u32 &r_bytes_left, i32 &r_value);
 	static bool read_f32(const u8 **pp_data, u32 &r_bytes_left, f32 &r_value);
+	static bool read_f64(const u8 **pp_data, u32 &r_bytes_left, f64 &r_value);
 
 	static bool read_ipoint2(const u8 **pp_data, u32 &r_bytes_left, IPoint2 &r_point);
 	static bool read_ipoint3(const u8 **pp_data, u32 &r_bytes_left, IPoint3 &r_point);
@@ -22,6 +23,7 @@ public:
 	static void write_u32(TVector<uint8_t> &r_data, u32 p_val);
 	static void write_i32(TVector<uint8_t> &r_data, i32 p_val);
 	static void write_f32(TVector<uint8_t> &r_data, f32 p_val);
+	static void write_f64(TVector<uint8_t> &r_data, f64 p_val);
 
 	static void write_ipoint2(TVector<uint8_t> &r_data, const IPoint2 &p_point);
 	static void write_ipoint3(TVector<uint8_t> &r_data, const IPoint3 &p_point);
@@ -37,8 +39,8 @@ class Loader {
 			TVector<u32> wall_indices;
 			TVector<u32> wall_ids;
 		};
-		
-		StorageGroup connections[(u32) WallConnectionType::WALL_CONN_MAX];		
+
+		StorageGroup connections[(u32)WallConnectionType::WALL_CONN_MAX];
 
 		TVector<u32> poly_num_indices;
 		TVector<u32> ceil_poly_num_indices;
@@ -49,7 +51,6 @@ class Loader {
 	static bool _is_editor;
 
 public:
-
 	struct WorkingMeshData {
 		struct SubMesh {
 			const FPoint3 *verts = nullptr;
@@ -70,10 +71,12 @@ public:
 
 		SubMesh floor;
 		SubMesh ceiling;
-		
+
+		ModelBound bound;
+
 		Span<CompactMesh::DropEdge> drop_edges;
 		Span<u32> drop_polys;
-		
+
 		Span<CompactMesh::JumpEdge> jump_edges;
 		Span<u32> jump_link_polys;
 
@@ -83,8 +86,8 @@ public:
 			const u32 *wall_indices = nullptr; // 2 indices per wall (vert_a, vert_b)
 			u32 count = 0;
 		};
-		
-		ConnectionList connections[(u32) WallConnectionType::WALL_CONN_MAX];
+
+		ConnectionList connections[(u32)WallConnectionType::WALL_CONN_MAX];
 
 		freal float_to_fixed_point_scale;
 		FPoint3 float_to_fixed_point_offset;
@@ -120,7 +123,7 @@ private:
 	void log_load(String p_sz);
 
 	void _load(Mesh &r_mesh);
-	
+
 	bool _is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const;
 
 	bool bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest);

@@ -1089,7 +1089,10 @@ bool NPMesh::bake(Node *p_node) {
 
 		baker.bake(bake_params, NavPhysics::Span((const u32 *)indices.ptr(), (u32)indices.size()), NavPhysics::Span((const NavPhysics::FPoint3 *)vertices.ptr(), (u32)(vertices.size() / 3)), baked_mesh_data_floor, baked_mesh_data_ceiling, NavPhysics::Span(material_flags.ptr(), (u32)material_flags.size()));
 
-		// Translate into Godot format.
+		// Copy the bound, this determines the integer space the vertices are specified in
+		// (and is reused in the runtime navmesh).
+		cmesh.bound = baked_mesh_data_floor.bound;
+
 		// FLOOR
 		for (uint32_t p = 0; p < baked_mesh_data_floor.polys.size(); p++) {
 			const NavPhysics::Baker::NavPoly &poly = baked_mesh_data_floor.polys[p];

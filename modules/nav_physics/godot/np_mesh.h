@@ -3,7 +3,6 @@
 #include "core/resource.h"
 #include "np_bake_params.h"
 #include "thirdparty/navphysics/navphysics_defines.h"
-#include <Recast.h>
 
 class NavigationMeshInstance;
 
@@ -138,16 +137,6 @@ private:
 	} debug_data;
 
 	static void _nav_physics_log_callback(const char *p_string);
-
-	struct rcBakeData {
-		rcContext ctx;
-
-		rcHeightfield *hf = nullptr;
-		rcCompactHeightfield *chf = nullptr;
-		rcContourSet *cset = nullptr;
-		rcPolyMesh *poly_mesh = nullptr;
-		rcPolyMeshDetail *detail_mesh = nullptr;
-	};
 
 	struct BakedMeshData {
 		struct Poly {
