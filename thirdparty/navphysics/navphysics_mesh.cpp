@@ -1113,7 +1113,7 @@ bool Mesh::bounce_on_wall(u32 p_wall_id, IPoint2 &r_vel, float &r_momentum) cons
 #ifdef NP_DEBUG_BOUNCE
 	String sz = String("bounce normal: ") + fnorm + ", before: " + r_vel + ", after: ";
 #endif
-	r_vel.round_from(new_vec);
+	r_vel = IPoint2::round_from(new_vec);
 #ifdef NP_DEBUG_BOUNCE
 	sz += r_vel;
 	log(sz);

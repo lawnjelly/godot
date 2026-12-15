@@ -196,8 +196,8 @@ void Agent::iterate_jump_after(const MeshInstance &p_mesh_instance, const i32 *p
 			// Agent gravity in world space.
 			// MeshInstance gravity determines direction and scales from world space to local integer space.
 			g *= gravity;
-
-			add_velocity(IPoint3(g));
+			
+			add_velocity(IPoint3::round_from(g));
 
 			// Have we hit the ceiling?
 			if (p_ceiling_height && (get_height() > *p_ceiling_height)) {

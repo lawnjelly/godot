@@ -152,13 +152,13 @@ void MeshInstance::block_update(Block &p_block) {
 	FPoint2 c;
 	IPoint2 corn[4];
 	c = centre - across + down;
-	corn[0] = IPoint2(c);
+	corn[0] = IPoint2::round_from(c);
 	c = centre + across + down;
-	corn[1] = IPoint2(c);
+	corn[1] = IPoint2::round_from(c);
 	c = centre + across - down;
-	corn[2] = IPoint2(c);
+	corn[2] = IPoint2::round_from(c);
 	c = centre - across - down;
-	corn[3] = IPoint2(c);
+	corn[3] = IPoint2::round_from(c);
 
 	p_block.set_corners(Span<IPoint2>(corn));
 

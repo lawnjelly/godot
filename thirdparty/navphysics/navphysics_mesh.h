@@ -39,7 +39,7 @@ struct CompactMesh {
 	};
 
 	struct Data {
-		Span<FPoint3> verts;
+		Span<IPoint3> verts;
 		Span<u32> indices;
 		Span<u32> poly_num_indices;
 		Span<u8> edge_flags;
@@ -60,7 +60,7 @@ struct CompactMeshData {
 	CompactMesh::Params params;
 
 	struct Data {
-		Vector<FPoint3> verts;
+		Vector<IPoint3> verts;
 		Vector<u32> indices;
 		Vector<u32> poly_num_indices;
 		Vector<u8> edge_flags;
@@ -413,11 +413,11 @@ public:
 	}
 
 	IPoint3 dist_float_to_fixed_point(const FPoint3 &p_pt) const {
-		return IPoint3(p_pt * _f32_to_fp_scale);
+		return IPoint3::round_from(p_pt * _f32_to_fp_scale);
 	}
 
 	IPoint2 dist_float_to_fixed_point(const FPoint2 &p_pt) const {
-		return IPoint2(p_pt * _f32_to_fp_scale);
+		return IPoint2::round_from(p_pt * _f32_to_fp_scale);
 	}
 
 	freal dist_fixed_point_to_float(i32 p_v) const {
@@ -439,7 +439,7 @@ public:
 		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
 		res.y = (p_pt.y + _f32_to_fp_offset.y) * _f32_to_fp_scale;
 		res.z = (p_pt.z + _f32_to_fp_offset.z) * _f32_to_fp_scale;
-		return IPoint3(res);
+		return IPoint3::round_from(res);
 	}
 
 	FPoint3 fixed_point_to_float(const IPoint3 p_pt) const {

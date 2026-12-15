@@ -124,7 +124,7 @@ private:
 
 	void _load(Mesh &r_mesh);
 
-	bool _is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const;
+	bool _is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBound &p_bound, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const;
 
 	bool bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest);
 	bool _load_polys(u32 p_num_polys, const u32 *p_num_poly_inds, u32 p_ceiling_num_polys, const u32 *p_ceiling_num_poly_inds, Mesh &r_mesh);
@@ -132,7 +132,7 @@ private:
 	void _calculate_poly_bounds(Mesh::SubMesh &r_submesh);
 	void _calculate_poly_areas(Mesh &r_mesh);
 
-	u32 find_or_create_vert(TVector<FPoint3> &r_verts, const FPoint3 &p_pt);
+	u32 find_or_create_vert(TVector<IPoint3> &r_verts, const IPoint3 &p_pt);
 
 	void _calculate_extension_params(Mesh &r_mesh);
 	void bake_fixed_point_verts(Mesh &r_dest);

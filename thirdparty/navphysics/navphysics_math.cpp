@@ -221,8 +221,8 @@ void Math::constrain_velocity_to_angle(IPoint2 &r_velocity, f32 p_angle) {
 	restrict_dir *= dot;
 
 	IPoint2 new_vel;
-
-	new_vel.round_from(restrict_dir);
+	
+	new_vel = IPoint2::round_from(restrict_dir);
 	u64 sq_after = new_vel.length_squared();
 
 	// Note it is still possible the output could be larger than the input, due to rounding.

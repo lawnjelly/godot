@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 114
+#define NAVPHYSICS_FILE_VERSION 115
 
 namespace NavPhysics {
 
@@ -253,10 +253,10 @@ void Loader::find_index_nexts(Mesh &r_dest) {
 	} // for p
 }
 
-u32 Loader::find_or_create_vert(TVector<FPoint3> &r_verts, const FPoint3 &p_pt) {
+u32 Loader::find_or_create_vert(TVector<IPoint3> &r_verts, const IPoint3 &p_pt) {
 	// Slow for now...
 	for (u32 n = 0; n < r_verts.size(); n++) {
-		if (r_verts[n].is_equal_approx(p_pt)) {
+		if (r_verts[n] == p_pt) {
 			return n;
 		}
 	}
@@ -431,7 +431,7 @@ void Loader::_calculate_poly_bounds(Mesh::SubMesh &r_submesh) {
 	}
 }
 
-bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const {
+bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBound &p_bound, u32 p_first_index, u32 p_num_indices, bool p_check_ceiling) const {
 	if (p_num_indices < 3) {
 		return false;
 	}
@@ -453,9 +453,9 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_in
 
 		u32 ind_j = p_mesh.indices[p_first_index + j];
 		u32 ind_i = p_mesh.indices[p_first_index + i];
-
-		const FPoint3 &pi = p_mesh.verts[ind_i];
-		const FPoint3 &pj = p_mesh.verts[ind_j];
+		
+		FPoint3 pi = p_bound.to_model_space(p_mesh.verts[ind_i]);
+		FPoint3 pj = p_bound.to_model_space(p_mesh.verts[ind_j]);
 
 		//center += pi;
 
@@ -469,7 +469,7 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, u32 p_first_in
 		NP_WARN_PRINT("Loader::_is_bake_poly_valid : poly with invalid normal detected.");
 		for (int i = 0; i < p_num_indices; i++) {
 			u32 ind_i = p_mesh.indices[p_first_index + i];
-			const FPoint3 &pi = p_mesh.verts[ind_i];
+			FPoint3 pi = p_bound.to_model_space(p_mesh.verts[ind_i]);
 			log(String("\t\t") + i + " : " + pi);
 		}
 		return false;
@@ -514,7 +514,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 
 		NP_LLOG(String("Poly ") + n);
 
-		if (!_is_bake_poly_valid(floor, index_count, num_inds, false)) {
+		if (!_is_bake_poly_valid(floor, p_mesh.bound, index_count, num_inds, false)) {
 			log(String("Floor poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
 			continue;
@@ -539,9 +539,9 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			u32 ind = floor.indices[index_count++];
 
 			NP_DEV_ASSERT(ind < floor.verts.size());
-			const FPoint3 &pt = floor.verts[ind];
+			const IPoint3 &pt = floor.verts[ind];
 
-			u32 new_ind = find_or_create_vert(r_dest.floor.fverts3, pt);
+			u32 new_ind = find_or_create_vert(r_dest.floor.verts, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.floor.inds.push_back(new_ind);
 		}
@@ -564,7 +564,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 		u32 num_inds = ceiling.poly_num_indices[n];
 
 		NP_LLOG(String("Ceil Poly ") + n);
-		if (!_is_bake_poly_valid(ceiling, index_count, num_inds, true)) {
+		if (!_is_bake_poly_valid(ceiling, p_mesh.bound, index_count, num_inds, true)) {
 			log(String("Ceiling poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
 			continue;
@@ -574,9 +574,9 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			u32 ind = ceiling.indices[index_count++];
 
 			NP_DEV_ASSERT(ind < ceiling.verts.size());
-			const FPoint3 &pt = ceiling.verts[ind];
+			const IPoint3 &pt = ceiling.verts[ind];
 
-			u32 new_ind = find_or_create_vert(r_dest.ceiling.fverts3, pt);
+			u32 new_ind = find_or_create_vert(r_dest.ceiling.verts, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.ceiling.inds.push_back(new_ind);
 		}
@@ -823,13 +823,14 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	//const Vector<FPoint2> &sverts = r_dest._fverts;
 
 	// first find the offset and scale
-	u32 num_verts = r_dest.floor.fverts3.size();
+	u32 num_verts = r_dest.floor.verts.size();
 
 	if (!num_verts) {
 		return;
 	}
-
-	AABB aabb;
+	
+	AABB aabb = r_dest.model_bound.aabb;
+	/*
 	aabb.position = r_dest.get_fvert3(0);
 
 	//	rect.position = r_dest.get_fvert(0);
@@ -838,6 +839,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 		//rect.expand_to(r_dest.get_fvert(i));
 		aabb.expand_to(r_dest.get_fvert3(i));
 	}
+*/
 
 	//	NP_LLOG(String("Internal Map Rect is ") + String(rect.position) + ", " + String(rect.size));
 	NP_LLOG(String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
@@ -859,30 +861,18 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	NP_LLOG(String("_fp_to_f32_scale ") + r_dest._fp_to_f32_scale);
 
 	r_dest._aabb = aabb;
-
-	//_calculate_extension_params(r_dest);
-
-	r_dest.floor.verts.resize(num_verts);
-
+	
+	r_dest.floor.fverts3.resize(num_verts);
 	for (u32 i = 0; i < num_verts; i++) {
-		FPoint3 v = r_dest.get_fvert3(i);
-		IPoint3 vfp = r_dest.float_to_fixed_point(v);
-		// print("vert " + str(i) + " : " + vfp.sz())
-		//r_dest._verts.push_back(vfp);
-		r_dest.floor.verts[i] = vfp;
-
-		// var verify = _dmap._fpvec2_to_float(vfp)
-		// var l = (verify- v).length()
-		// print("length " + str(l))
+		r_dest.floor.fverts3[i] = r_dest.model_bound.to_model_space(r_dest.get_vert(i));
 	}
 
 	// Ceiling verts.
-	r_dest.ceiling.verts.resize(r_dest.ceiling.fverts3.size());
-	for (u32 i = 0; i < r_dest.ceiling.fverts3.size(); i++) {
-		const FPoint3 &pt = r_dest.ceiling.fverts3[i];
-		//FPoint2 v(pt.x, pt.z);
-		IPoint3 vfp = r_dest.float_to_fixed_point(pt);
-		r_dest.ceiling.verts[i] = vfp;
+	u32 num_ceiling_verts = r_dest.ceiling.verts.size();
+	r_dest.ceiling.fverts3.resize(num_ceiling_verts);
+	
+	for (u32 i = 0; i < num_ceiling_verts; i++) {
+		r_dest.ceiling.fverts3[i] = r_dest.model_bound.to_model_space(r_dest.get_vert(i, true));
 	}
 
 	// find the poly fixed point centers
@@ -1400,13 +1390,13 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	TVector<u32> ceil_poly_num_inds;
 	ceil_poly_num_inds.resize(md.ceiling.num_polys);
 
-	for (u32 n = 0; n < md.floor.num_verts; n++) {
-		if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, verts[n])) {
-			log("Failed to read vert.");
-			return false;
-		}
-	}
-	log_load("Verts read OK.");
+//	for (u32 n = 0; n < md.floor.num_verts; n++) {
+//		if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, verts[n])) {
+//			log("Failed to read vert.");
+//			return false;
+//		}
+//	}
+//	log_load("Verts read OK.");
 	for (u32 n = 0; n < md.floor.num_verts; n++) {
 		if (!RawLoader::read_ipoint3(&p_data, p_num_bytes, iverts[n])) {
 			log("Failed to read ivert.");
@@ -1414,6 +1404,12 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		}
 	}
 	log_load("IVerts read OK.");
+	
+	// Reconstruct FVerts from IVerts.
+	for (u32 n = 0; n < md.floor.num_verts; n++) {
+		verts[n] = md.bound.to_model_space(iverts[n]);	
+	}
+	
 	for (u32 n = 0; n < md.floor.num_indices; n++) {
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, inds[n])) {
 			log("Failed to read index.");
@@ -1429,13 +1425,13 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	}
 	log_load("Polys read OK.");
 
-	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
-		if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, ceil_verts[n])) {
-			log("Failed to read ceil vert.");
-			return false;
-		}
-	}
-	log_load("Ceil Verts read OK.");
+//	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
+//		if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, ceil_verts[n])) {
+//			log("Failed to read ceil vert.");
+//			return false;
+//		}
+//	}
+//	log_load("Ceil Verts read OK.");
 	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
 		if (!RawLoader::read_ipoint3(&p_data, p_num_bytes, ceil_iverts[n])) {
 			log("Failed to read ceil ivert.");
@@ -1443,6 +1439,12 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		}
 	}
 	log_load("Ceil IVerts read OK.");
+	
+	// Reconstruct FVerts from IVerts.
+	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
+		ceil_verts[n] = md.bound.to_model_space(ceil_iverts[n]);	
+	}
+	
 	for (u32 n = 0; n < md.ceiling.num_indices; n++) {
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, ceil_inds[n])) {
 			log("Failed to read ceil index.");
@@ -1548,9 +1550,9 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 }
 
 void Loader::prepare_raw_data_submesh(const WorkingMeshData::SubMesh &p_submesh) {
-	for (u32 n = 0; n < p_submesh.num_verts; n++) {
-		RawLoader::write_fpoint3(_save_data, p_submesh.verts[n]);
-	}
+//	for (u32 n = 0; n < p_submesh.num_verts; n++) {
+//		RawLoader::write_fpoint3(_save_data, p_submesh.verts[n]);
+//	}
 	for (u32 n = 0; n < p_submesh.num_verts; n++) {
 		RawLoader::write_ipoint3(_save_data, p_submesh.iverts[n]);
 	}

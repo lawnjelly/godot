@@ -56,9 +56,11 @@ struct [[nodiscard]] IPoint2 {
 	}
 	freal angle() const { return Math::atan2_real(y, x); }
 	
-	void round_from(const FPoint2 &p_v) {
-		x = Math::round32(p_v.x);
-		y = Math::round32(p_v.y);
+	static IPoint2 round_from(const FPoint2 &p_v) {
+		IPoint2 t;
+		t.x = Math::round32(p_v.x);
+		t.y = Math::round32(p_v.y);
+		return t;
 	}
 	static IPoint2 truncate(const FPoint2 &p_pt) { return IPoint2(p_pt.x, p_pt.y); }
 	
@@ -66,13 +68,13 @@ struct [[nodiscard]] IPoint2 {
 		FPoint2 pt;
 		pt.from_angle(p_angle);
 		pt *= 65535.0f;
-		round_from(pt);
+		*this = round_from(pt);
 	}
 	freal normalize_to_scale(freal p_scale) {
 		FPoint2 temp = to_f32();
 		freal length = temp.normalize();
 		temp *= p_scale;
-		round_from(temp);
+		*this = round_from(temp);
 		return length;
 	}
 	freal normalize() { return normalize_to_scale(NORMALIZE_RANGE); }
@@ -92,7 +94,7 @@ struct [[nodiscard]] IPoint2 {
 		FPoint2 b = p_o.to_f32();
 		a.lerp(b, p_fraction);
 		
-		round_from(a);
+		*this = round_from(a);
 	}
 	
 	void clamp(const IPoint2 &p_min, const IPoint2 &p_max) {
@@ -117,9 +119,9 @@ struct [[nodiscard]] IPoint2 {
 	}
 	constexpr IPoint2(i32 p_x, i32 p_y) : x(p_x), y(p_y) {}
 	
-	IPoint2(const FPoint2 &p_pt) {
-		round_from(p_pt);
-	}
+//	IPoint2(const FPoint2 &p_pt) {
+//		round_from(p_pt);
+//	}
 	
 	static constexpr IPoint2 constant_zero() { return IPoint2(0, 0); }
 	static constexpr IPoint2 one() { return IPoint2(1, 1); }
@@ -146,7 +148,7 @@ struct [[nodiscard]] IPoint3 {
 		FPoint3 temp = to_f32();
 		temp.normalize();
 		temp *= p_scale;
-		round_from(temp);
+		*this = round_from(temp);
 	}
 	void normalize() { normalize_to_scale(IPoint2::NORMALIZE_RANGE); }
 	bool is_zero() const { return (x == 0) && (y == 0) && (z == 0); }
@@ -163,10 +165,12 @@ struct [[nodiscard]] IPoint3 {
 		z = CLAMP(z, p_min.z, p_max.z);
 	}
 	
-	void round_from(const FPoint3 &p_v) {
-		x = Math::round32(p_v.x);
-		y = Math::round32(p_v.y);
-		z = Math::round32(p_v.z);
+	static IPoint3 round_from(const FPoint3 &p_v) {
+		IPoint3 t;
+		t.x = Math::round32(p_v.x);
+		t.y = Math::round32(p_v.y);
+		t.z = Math::round32(p_v.z);
+		return t;
 	}
 	IPoint2 xz() const { return IPoint2(x, z); }
 	static IPoint3 from(const IPoint2 &p_pt) { return IPoint3(p_pt.x, 0, p_pt.y); }
@@ -209,9 +213,9 @@ struct [[nodiscard]] IPoint3 {
 	
 	constexpr IPoint3(i32 p_x, i32 p_y, i32 p_z) : x(p_x), y(p_y), z(p_z) {}
 	
-	IPoint3(const FPoint3 &p_v) {
-		round_from(p_v);
-	}
+//	IPoint3(const FPoint3 &p_v) {
+//		round_from(p_v);
+//	}
 	
 	static constexpr IPoint3 constant_zero() { return IPoint3(0, 0, 0); }
 	static constexpr IPoint3 one() { return IPoint3(1, 1, 1); }

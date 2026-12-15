@@ -1106,9 +1106,9 @@ bool NPMesh::bake(Node *p_node) {
 				cmesh.floor.edge_flags.push_back(npv.edge_flags);
 			}
 		}
+		cmesh.floor.verts.resize(baked_mesh_data_floor.vertices.size());
 		for (uint32_t v = 0; v < baked_mesh_data_floor.vertices.size(); v++) {
-			NavPhysics::FPoint3 vt = baked_mesh_data_floor.to_world(baked_mesh_data_floor.vertices[v]);
-			cmesh.floor.verts.push_back(vt);
+			cmesh.floor.verts[v] = baked_mesh_data_floor.vertices[v];
 		}
 
 		// Drop edges.
@@ -1158,9 +1158,9 @@ bool NPMesh::bake(Node *p_node) {
 				cmesh.ceiling.indices.push_back(baked_mesh_data_ceiling.poly_verts[idx].vert);
 			}
 		}
+		cmesh.ceiling.verts.resize(baked_mesh_data_ceiling.vertices.size());
 		for (uint32_t v = 0; v < baked_mesh_data_ceiling.vertices.size(); v++) {
-			NavPhysics::FPoint3 vt = baked_mesh_data_ceiling.to_world(baked_mesh_data_ceiling.vertices[v]);
-			cmesh.ceiling.verts.push_back(vt);
+			cmesh.ceiling.verts[v] = baked_mesh_data_ceiling.vertices[v];
 		}
 
 		bake_load(cmesh);
