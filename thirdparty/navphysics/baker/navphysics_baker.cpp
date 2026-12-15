@@ -1462,11 +1462,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	// 5. Initialize output meshes with world AABB and quantization metadata.
 	auto init_mesh_meta = [&](NavMeshData &r_mesh) {
 		r_mesh.clear();
-		r_mesh.world_aabb = world_aabb;
-		r_mesh.quantize_bits = parameters.quantize_bits;
-		r_mesh.quantize_half_range = half_range;
-		r_mesh.quantize_scale = q_scale;
-		r_mesh.quantize_inv_scale = q_inv_scale;
+		r_mesh.bound.aabb = world_aabb;
+		r_mesh.bound.quantize_bits = parameters.quantize_bits;
+		r_mesh.bound.quantize_half_range = half_range;
+		r_mesh.bound.quantize_scale = q_scale;
+		r_mesh.bound.quantize_inv_scale = q_inv_scale;
 	};
 	init_mesh_meta(r_out_floor_mesh);
 	init_mesh_meta(r_out_ceiling_mesh);

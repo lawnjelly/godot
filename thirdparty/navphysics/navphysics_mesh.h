@@ -72,6 +72,9 @@ struct CompactMeshData {
 
 	Data floor;
 	Data ceiling;
+	
+	// Integer to model space.
+	
 
 	Vector<CompactMesh::DropEdge> drop_edges;
 	Vector<u32> drop_polys;

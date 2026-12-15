@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../navphysics_defines.h"
+#include "../navphysics_common.h"
 #include "../navphysics_plane.h"
 #include "../navphysics_pointf.h"
 #include "../navphysics_pointi.h"
@@ -80,11 +81,7 @@ public:
 		Vector<JumpLink> jump_links;
 
 		// World bounds & uniform quantization metadata (IPoint3 <-> world FPoint3).
-		AABB world_aabb;
-		u32 quantize_bits = 19;
-		i32 quantize_half_range = 0;
-		f64 quantize_scale = 1.0;
-		f64 quantize_inv_scale = 1.0;
+		ModelBound bound;
 
 		// Returns the first JumpLink for p_poly_vert_idx (binary search), or nullptr if none.
 		// Iterate forward while link->from_poly_vert_idx == p_poly_vert_idx.
@@ -125,9 +122,9 @@ public:
 
 		FPoint3 to_world(const IPoint3 &p_pt) const {
 			return FPoint3(
-					static_cast<freal>(static_cast<f64>(world_aabb.position.x) + static_cast<f64>(static_cast<i64>(p_pt.x) + quantize_half_range) * quantize_inv_scale),
-					static_cast<freal>(static_cast<f64>(world_aabb.position.y) + static_cast<f64>(static_cast<i64>(p_pt.y) + quantize_half_range) * quantize_inv_scale),
-					static_cast<freal>(static_cast<f64>(world_aabb.position.z) + static_cast<f64>(static_cast<i64>(p_pt.z) + quantize_half_range) * quantize_inv_scale));
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.x) + static_cast<f64>(static_cast<i64>(p_pt.x) + bound.quantize_half_range) * bound.quantize_inv_scale),
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.y) + static_cast<f64>(static_cast<i64>(p_pt.y) + bound.quantize_half_range) * bound.quantize_inv_scale),
+					static_cast<freal>(static_cast<f64>(bound.aabb.position.z) + static_cast<f64>(static_cast<i64>(p_pt.z) + bound.quantize_half_range) * bound.quantize_inv_scale));
 		}
 
 		void clear() {
@@ -137,11 +134,7 @@ public:
 			drop_edges.clear();
 			drop_polys.clear();
 			jump_links.clear();
-			world_aabb.zero();
-			quantize_bits = 19;
-			quantize_half_range = 0;
-			quantize_scale = 1.0;
-			quantize_inv_scale = 1.0;
+			bound.reset();
 		}
 	};
 

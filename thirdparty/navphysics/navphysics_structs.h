@@ -10,7 +10,6 @@
 
 namespace NavPhysics {
 
-
 class Map;
 
 // If an agent exits a mesh instance
@@ -32,13 +31,13 @@ struct Poly {
 
 	u32 first_ind = 0;
 	u32 num_inds = 0;
-	
+
 	// Plane is defined in local space.
 	Plane plane;
-	
+
 	// Local fixed point space.
 	IPoint3 center;
-	
+
 	// Local space.
 	FPoint3 center3;
 };
@@ -57,7 +56,7 @@ public:
 
 	u32 first_ceiling_link = 0;
 	u32 num_ceiling_links = 0;
-	
+
 	// Precalculated list of internal jumps above this poly (stored in JumpData).
 	// In most case this will be unset.
 	u32 jump_up_id = UINT32_MAX;
@@ -96,7 +95,7 @@ struct JumpFinderData {
 	FPoint3 pt_from_world;
 	FPoint3 pt_to_world;
 	FPoint3 pt_far_world;
-	
+
 //#define NP_VERIFY_JUMP_FINDER_VELOCITY
 #ifdef NP_VERIFY_JUMP_FINDER_VELOCITY
 	FPoint3 pt_verify_curr_plus_vel;
@@ -104,23 +103,22 @@ struct JumpFinderData {
 #endif
 
 	FPoint3 vel_world;
-	
+
 	//IPoint2 vel_local2;
 	//freal vel_local_jump = 0;
 };
 
-struct JumpFinderDataLocal
-{
+struct JumpFinderDataLocal {
 	FPoint3 pt_from_local;
 	FPoint3 pt_to_local;
 	FPoint3 pt_far_local;
-	
+
 	IPoint3 from_local;
 	IPoint3 to_local;
 	IPoint3 far_local;
-	
+
 	//freal to_local_height = 0;
-	
+
 	IPoint3 vel_local;
 };
 

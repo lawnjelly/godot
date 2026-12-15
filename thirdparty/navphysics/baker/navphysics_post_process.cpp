@@ -39,7 +39,7 @@ static inline i64 _round_div_s128_i64(i64 p_a, i64 p_b, u64 p_den) {
 
 bool PostProcess::validate_mesh(const Baker::NavMeshData &p_mesh, const char *p_stage,
 		bool p_require_strict_convex, i32 p_min_edge_len, i32 p_min_altitude, u32 p_min_sin_sq_q30) {
-	const f64 q_scale = (p_mesh.quantize_scale > 0.0) ? p_mesh.quantize_scale : 1.0;
+	const f64 q_scale = (p_mesh.bound.quantize_scale > 0.0) ? p_mesh.bound.quantize_scale : 1.0;
 	const i32 min_edge_len = (p_min_edge_len >= 0) ? p_min_edge_len : MAX(1, static_cast<i32>(std::llround(1e-3 * q_scale)));
 	const i32 min_altitude = (p_min_altitude >= 0) ? p_min_altitude : MAX(1, static_cast<i32>(std::llround(1e-3 * q_scale)));
 	const u64 min_edge_sq = static_cast<u64>(min_edge_len) * static_cast<u64>(min_edge_len);
