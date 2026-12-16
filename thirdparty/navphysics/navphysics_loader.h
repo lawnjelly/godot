@@ -95,7 +95,7 @@ public:
 		freal fixed_point_to_float_scale;
 		FPoint3 fixed_point_to_float_offset;
 
-		AABB aabb;
+		//AABB aabb;
 
 		u32 agent_radius = 0;
 		u32 agent_height = 0;

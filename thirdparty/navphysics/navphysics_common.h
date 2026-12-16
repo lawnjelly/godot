@@ -32,26 +32,32 @@ struct ModelBound {
 		pt *= quantize_inv_scale;
 		return pt + midpoint;
 	}
-	FPoint2 to_model_space(const IPoint2 &p_pt) const
-	{
+	FPoint2 to_model_space(const IPoint2 &p_pt) const {
 		FPoint2 pt = p_pt.to_f32();
 		pt *= quantize_inv_scale;
 		return pt + midpoint.xz();
 	}
-	
+
+	i32 height_to_integer_space(freal p_height) const {
+		freal rel = p_height - midpoint.y;
+		rel *= quantize_scale;
+		i32 h = Math::round32(rel);
+		return h;
+	}
+
 	IPoint3 to_integer_space(const FPoint3 &p_pt) const {
 		FPoint3 rel = p_pt - midpoint;
 		rel *= quantize_scale;
 		IPoint3 v = IPoint3::round_from(rel);
 		return v;
 	}
-	
+
 	IPoint2 to_integer_space(const FPoint2 &p_pt) const {
 		FPoint2 rel = p_pt - midpoint.xz();
 		rel *= quantize_scale;
 		return IPoint2::round_from(rel);
 	}
-	
+
 	void reset() {
 		aabb.zero();
 		quantize_bits = 19;
@@ -62,7 +68,7 @@ struct ModelBound {
 
 	void prepare() {
 		midpoint = aabb.get_center_64();
-		
+
 		quantize_scale = quantize_scale_64;
 		quantize_inv_scale = quantize_inv_scale_64;
 	}

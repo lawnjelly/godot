@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 115
+#define NAVPHYSICS_FILE_VERSION 116
 
 namespace NavPhysics {
 
@@ -805,7 +805,7 @@ void Loader::find_extended_aabb(Mesh &r_mesh) {
 }
 
 void Loader::_calculate_extension_params(Mesh &r_mesh) {
-	const AABB &aabb = r_mesh._aabb;
+	const AABB &aabb = r_mesh.model_bound.aabb;
 	freal aabb_max_size = MAX(aabb.size.x, aabb.size.z);
 
 	// Scale the agent size in fixed point, this is for use later
@@ -854,7 +854,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 		return;
 	}
 
-	AABB aabb = r_dest.model_bound.aabb;
+	//AABB aabb = r_dest.model_bound.aabb;
 	/*
 	aabb.position = r_dest.get_fvert3(0);
 
@@ -867,7 +867,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 */
 
 	//	NP_LLOG(String("Internal Map Rect is ") + String(rect.position) + ", " + String(rect.size));
-	NP_LLOG(String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
+	//NP_LLOG(String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
 
 	// Find the largest dimension.
 	/*
@@ -886,7 +886,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	NP_LLOG(String("_fp_to_f32_offset ") + r_dest._fp_to_f32_offset);
 	NP_LLOG(String("_fp_to_f32_scale ") + r_dest._fp_to_f32_scale);
 */
-	r_dest._aabb = aabb;
+	//r_dest._aabb = aabb;
 
 	// find the poly fixed point centers
 	TVector<Poly> &dpolys = r_dest.floor.polys;
@@ -1245,7 +1245,7 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 //	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
 //	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
 //	d.float_to_fixed_point_scale = p_mesh._f32_to_fp_scale;
-	d.aabb = p_mesh._aabb;
+	//d.aabb = p_mesh._aabb;
 
 	return true;
 }
@@ -1360,15 +1360,15 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	}
 	log_load("Offsets and scales read OK.");
 
-	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.position)) {
-		log("Failed to read aabb.position.");
-		return false;
-	}
-	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.size)) {
-		log("Failed to read aabb.size.");
-		return false;
-	}
-	log_load("AABB read OK.");
+//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.position)) {
+//		log("Failed to read aabb.position.");
+//		return false;
+//	}
+//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.size)) {
+//		log("Failed to read aabb.size.");
+//		return false;
+//	}
+//	log_load("AABB read OK.");
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.agent_radius)) {
 		log("Failed to read agent_radius.");
 		return false;
@@ -1623,8 +1623,8 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_fpoint3(_save_data, md.float_to_fixed_point_offset);
 	RawLoader::write_f32(_save_data, md.float_to_fixed_point_scale);
 
-	RawLoader::write_fpoint3(_save_data, md.aabb.position);
-	RawLoader::write_fpoint3(_save_data, md.aabb.size);
+//	RawLoader::write_fpoint3(_save_data, md.aabb.position);
+//	RawLoader::write_fpoint3(_save_data, md.aabb.size);
 
 	RawLoader::write_u32(_save_data, md.agent_radius);
 	RawLoader::write_u32(_save_data, md.agent_height);
@@ -1718,7 +1718,7 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 	r_mesh.extension_data.agent_radius = p_data.agent_radius;
 	r_mesh.extension_data.agent_height = p_data.agent_height;
 	
-	r_mesh._aabb = p_data.aabb;
+	//r_mesh._aabb = p_data.aabb;
 	r_mesh.model_bound = p_data.bound;
 	
 	// FLOOR

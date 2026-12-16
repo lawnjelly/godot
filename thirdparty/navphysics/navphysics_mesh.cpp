@@ -2273,9 +2273,11 @@ i32 Mesh::find_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_c
 	freal height = find_float_height_on_poly_plane(p_poly_id, p_pt, p_ceiling);
 
 	// Convert local float height to fixed point.
-	//height = (height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
-	height = (height - model_bound.aabb.position.y) * model_bound.quantize_scale_64;
-	return Math::round32(height);
+	//height = (height - model_bound.aabb.position.y) * model_bound.quantize_scale_64;
+	//return Math::round32(height);
+	
+	i32 h = model_bound.height_to_integer_space(height);
+	return h;
 }
 
 freal Mesh::find_float_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_ceiling) const {

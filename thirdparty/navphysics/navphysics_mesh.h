@@ -262,7 +262,7 @@ private:
 //	freal _fp_to_f32_scale;
 //	FPoint3 _fp_to_f32_offset;
 
-	AABB _aabb;
+	//AABB _aabb;
 	AABB _extended_aabb;
 
 	u32 _mesh_id = UINT32_MAX;
