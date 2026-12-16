@@ -1319,7 +1319,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 	log(String("Bake world RAW AABB is : ") + raw_aabb);
 
-	const i32 half_range = (1 << (parameters.quantize_bits - 1)) - 1;
+	// The -1 has no effect on performance (as this is a float calculation anyway, and a fixed addition),
+	// and the -1 can prevent subtle overflow if we use bitpacking to store vertices.
+	const i32 half_range = (1 << (parameters.quantize_bits)) - 1;
+
 	const f64 max_extent = MAX(static_cast<f64>(raw_aabb.get_max_extent()), 1e-3);
 	const f64 pad_world = 4.0 * static_cast<f64>(parameters.voxel_cell_size);
 	const f64 q_scale = (2.0 * static_cast<f64>(half_range)) / (max_extent + pad_world);
