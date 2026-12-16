@@ -59,10 +59,8 @@ void NPAgent::_bind_methods() {
 
 	BIND_ENUM_CONSTANT(BOOL_PARAM_IS_NPC);
 	BIND_ENUM_CONSTANT(BOOL_PARAM_PHYSICS_ENABLED);
-	BIND_ENUM_CONSTANT(BOOL_PARAM_GUARD_INTERNAL_JUMP_LINKS);
-	BIND_ENUM_CONSTANT(BOOL_PARAM_GUARD_EXTERNAL_JUMP_LINKS);
-	BIND_ENUM_CONSTANT(BOOL_PARAM_PATHFIND_INTERNAL_JUMP_LINKS);
-	BIND_ENUM_CONSTANT(BOOL_PARAM_PATHFIND_EXTERNAL_JUMP_LINKS);
+	BIND_ENUM_CONSTANT(BOOL_PARAM_LINKS_JUMP);
+	BIND_ENUM_CONSTANT(BOOL_PARAM_LINKS_EXTERNAL);
 
 	ClassDB::bind_method(D_METHOD("set_param", "param", "value"), &NPAgent::set_param);
 	ClassDB::bind_method(D_METHOD("get_param"), &NPAgent::get_param);
@@ -118,6 +116,9 @@ void NPAgent::_bind_methods() {
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "friction", PROPERTY_HINT_RANGE, "0,1"), "set_param", "get_param", NPAgent::PARAM_FRICTION);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "gravity", PROPERTY_HINT_RANGE, "0,1"), "set_param", "get_param", NPAgent::PARAM_GRAVITY);
 
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_step_up", PROPERTY_HINT_RANGE, "0,10"), "set_param", "get_param", NPAgent::PARAM_MAX_STEP_UP);
+	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "max_drop_down", PROPERTY_HINT_RANGE, "-1,100"), "set_param", "get_param", NPAgent::PARAM_MAX_DROP_DOWN);
+
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "yaw_movement_restriction", PROPERTY_HINT_RANGE, "0,1"), "set_param", "get_param", NPAgent::PARAM_YAW_MOVEMENT_RESTRICTION);
 	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "air_yaw_movement_restriction", PROPERTY_HINT_RANGE, "0,1"), "set_param", "get_param", NPAgent::PARAM_AIR_YAW_MOVEMENT_RESTRICTION);
 
@@ -133,13 +134,9 @@ void NPAgent::_bind_methods() {
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "physics_enabled"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_PHYSICS_ENABLED);
 
 	ADD_GROUP("Links", "links_");
-	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_guard_internal"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_GUARD_INTERNAL_JUMP_LINKS);
-	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_guard_external"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_GUARD_EXTERNAL_JUMP_LINKS);
-	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_pathfind_internal"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_PATHFIND_INTERNAL_JUMP_LINKS);
-	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_pathfind_external"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_PATHFIND_EXTERNAL_JUMP_LINKS);
-
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "links_max_step_up", PROPERTY_HINT_RANGE, "0,10"), "set_param", "get_param", NPAgent::PARAM_MAX_STEP_UP);
-	ADD_PROPERTYI(PropertyInfo(Variant::REAL, "links_max_drop_down", PROPERTY_HINT_RANGE, "-1,100"), "set_param", "get_param", NPAgent::PARAM_MAX_DROP_DOWN);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_cross"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_LINKS_CROSS);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_jump"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_LINKS_JUMP);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "links_external"), "set_bool_param", "get_bool_param", NPAgent::BOOL_PARAM_LINKS_EXTERNAL);
 }
 
 void NPAgent::_agent_callback(const NavPhysics::AgentCallbackData &p_data) {
@@ -635,10 +632,9 @@ void NPAgent::_update_params() {
 
 	agent->callback.user_data = (uint64_t)this;
 
-	agent->guard_internal_jump_links = data.get_bool_param(BOOL_PARAM_GUARD_INTERNAL_JUMP_LINKS);
-	agent->guard_external_jump_links = data.get_bool_param(BOOL_PARAM_GUARD_EXTERNAL_JUMP_LINKS);
-	agent->pathfind_internal_jump_links = data.get_bool_param(BOOL_PARAM_PATHFIND_INTERNAL_JUMP_LINKS);
-	agent->pathfind_external_jump_links = data.get_bool_param(BOOL_PARAM_PATHFIND_EXTERNAL_JUMP_LINKS);
+	agent->guard_internal_cross_links = data.get_bool_param(BOOL_PARAM_LINKS_CROSS) == false;
+	agent->guard_internal_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_JUMP) == false;
+	agent->guard_external_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_EXTERNAL) == false;
 
 	agent->is_npc = data.get_bool_param(BOOL_PARAM_IS_NPC);
 

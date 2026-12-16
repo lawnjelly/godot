@@ -61,18 +61,12 @@ public:
 
 		BOOL_PARAM_IS_NPC,
 		BOOL_PARAM_PHYSICS_ENABLED,
-		BOOL_PARAM_GUARD_INTERNAL_JUMP_LINKS,
-		BOOL_PARAM_GUARD_EXTERNAL_JUMP_LINKS,
-		BOOL_PARAM_PATHFIND_INTERNAL_JUMP_LINKS,
-		BOOL_PARAM_PATHFIND_EXTERNAL_JUMP_LINKS,
+		BOOL_PARAM_LINKS_CROSS,
+		BOOL_PARAM_LINKS_JUMP,
+		BOOL_PARAM_LINKS_EXTERNAL,
 		BOOL_PARAM_MAX,
 	};
 	static_assert(BOOL_PARAM_MAX <= 32, "Increase bit depth of bool param storage.");
-
-	bool guard_internal_jump_links : 1;
-	bool pathfind_internal_jump_links : 1;
-	bool guard_external_jump_links : 1;
-	bool pathfind_external_jump_links : 1;
 
 private:
 	friend class NPTicker;
@@ -155,16 +149,16 @@ private:
 		}
 
 		Data() {
-			set_bool_param(BOOL_PARAM_PATHFIND_INTERNAL_JUMP_LINKS);
-			set_bool_param(BOOL_PARAM_PATHFIND_EXTERNAL_JUMP_LINKS);
-
+			set_bool_param(BOOL_PARAM_LINKS_CROSS);
+			set_bool_param(BOOL_PARAM_LINKS_JUMP);
+			set_bool_param(BOOL_PARAM_LINKS_EXTERNAL);
 			set_bool_param(BOOL_PARAM_IS_NPC);
 
 			is_active_desired = true;
 			is_active_state = false;
 
 			params[PARAM_RADIUS] = 0.5;
-			params[PARAM_HEIGHT] = 2.0;
+			params[PARAM_HEIGHT] = 2;
 			params[PARAM_FRICTION] = 0.5;
 			params[PARAM_GRAVITY] = 0.5;
 
@@ -177,8 +171,8 @@ private:
 			params[PARAM_YAW_MOVEMENT_RESTRICTION] = 0;
 			params[PARAM_AIR_YAW_MOVEMENT_RESTRICTION] = 0;
 
-			params[PARAM_MAX_STEP_UP] = 0.5;
-			params[PARAM_MAX_DROP_DOWN] = 1.0;
+			params[PARAM_MAX_STEP_UP] = 1;
+			params[PARAM_MAX_DROP_DOWN] = 1;
 		}
 	} data;
 

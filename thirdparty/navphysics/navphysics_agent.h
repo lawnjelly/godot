@@ -216,9 +216,11 @@ public:
 	// you may want to disallow falling off edges etc.
 	// NPCs can STILL traverse jumps with pathfinding,
 	// but won't accidentally traverse links.
+	bool guard_internal_cross_links : 1;
 	bool guard_internal_jump_links : 1;
-	bool pathfind_internal_jump_links : 1;
 	bool guard_external_jump_links : 1;
+	
+	bool pathfind_internal_jump_links : 1;
 	bool pathfind_external_jump_links : 1;
 
 	u16 priority = 0;
@@ -339,7 +341,8 @@ public:
 		fpos3_teleport.zero();
 		priority = 0;
 		avoidance_fvel3.zero();
-
+		
+		guard_internal_cross_links = true;
 		guard_internal_jump_links = true;
 		guard_external_jump_links = true;
 		pathfind_internal_jump_links = true;
