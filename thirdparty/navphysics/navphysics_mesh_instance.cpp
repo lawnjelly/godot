@@ -553,11 +553,11 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 	if (AgentStatus::is_in_jump_link()) {
 		return;
 	}
-	
+
 	// This look upward isn't the same as step up (which is used to allow agents to easily step up through jump links
 	// without jumping).
 	// We are just using something reasonable based on the agent dimensions (for now).
-	freal step_up = MAX(r_agent.collision_radius, r_agent.collision_height * (freal) 0.5f);
+	freal step_up = MAX(r_agent.collision_radius, r_agent.collision_height * (freal)0.5f);
 	u32 new_poly_id = mesh.find_best_poly_within(r_agent.get_pos(), r_agent.get_max_drop_down(), step_up);
 
 	// Reset the suggested poly id, as it can be used only once.
@@ -683,10 +683,9 @@ void MeshInstance::iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 	// r_agent.fvel = mesh.fixed_point_vel_to_float(r_agent.vel);
 }
 
-void MeshInstance::prepare_agent_for_this_mesh_instance(Agent &r_agent) const
-{
+void MeshInstance::prepare_agent_for_this_mesh_instance(Agent &r_agent) const {
 	r_agent.radius_mesh_units = _calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
-	
+
 	const Mesh &mesh = get_mesh();
 	r_agent.get_fp_data().max_step_up = mesh.dist_float_to_fixed_point(r_agent.get_max_step_up());
 	r_agent.get_fp_data().collision_height = mesh.dist_float_to_fixed_point(r_agent.collision_height);
@@ -1116,7 +1115,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 	IPoint2 pt_from = r_agent.get_2d_pos();
 	IPoint2 pt_to = pt_from + r_agent_velocity;
 	i32 ceiling_height = 0;
-	if (!mesh.find_ceiling_height(r_agent.get_poly_id(),r_agent.floor_height + r_agent.get_fp_data().collision_height, pt_to, ceiling_height, r_agent.ceiling_poly_id)) {
+	if (!mesh.find_ceiling_height(r_agent.get_poly_id(), r_agent.floor_height + r_agent.get_fp_data().collision_height, pt_to, ceiling_height, r_agent.ceiling_poly_id)) {
 		return;
 	}
 
@@ -1142,8 +1141,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 
 	// See if we have jumped to a part of the mesh ABOVE the ceiling via an internal jump link.
 	// Note, this is quite expensive, might need to be optimized.
-
-	if (mesh.try_internal_jump_up_from_poly(r_agent, pt_from, pt_to, ceiling_height, r_agent_velocity)) {
+	if (r_agent.use_internal_jump_links && mesh.try_internal_jump_up_from_poly(r_agent, pt_from, pt_to, ceiling_height, r_agent_velocity)) {
 		//log("try_internal_jump_poly succeeded");
 		return;
 	}
@@ -1272,7 +1270,7 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 		ag.jump_link_wall_id = AgentStatus::jump_wall_id;
 		ag.jump_link_target_pos = AgentStatus::jump_target_wall_pos;
 		ag.force_off_floor();
-		
+
 		// New. Once we enter a jump link, don't allow our height to fall below the transition height.
 		// It is now the new supporting structure from below.
 		// This prevents agents falling below this floor, then instantly snapping when they reach the jump

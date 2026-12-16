@@ -1150,7 +1150,10 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 	}
 
 	// Is the agent allowed to use jump links?
-	if (r_info.agent->guard_internal_jump_links) {
+	bool allow_jump_links = r_info.agent->use_internal_jump_links;
+	bool allow_cross_links = r_info.agent->use_internal_cross_links;
+
+	if (!allow_jump_links && !allow_cross_links) {
 		return JumpWithinMeshResult::FAILED;
 	}
 
@@ -1200,7 +1203,7 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		}
 	}
 
-	bool falling_blocked_by_wall_ahead = false;
+	//bool falling_blocked_by_wall_ahead = false;
 
 	if (best_jump_wall != UINT32_MAX) {
 		// The agent must be higher than the jump link in order to be able to traverse.
@@ -1210,7 +1213,12 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 		// OR within step up distance, if on the ground.
 		if (!allow && r_agent.is_on_floor()) {
 			if (height_to_platform <= r_agent.get_fp_data().max_step_up) {
-				allow = true;
+				i32 abs_change = Math::abs(height_to_platform);
+				if (abs_change <= r_agent.get_fp_data().max_step_up) {
+					allow = allow_cross_links;
+				} else {
+					allow = allow_jump_links;
+				}
 			}
 		}
 
@@ -1229,12 +1237,13 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 			return JumpWithinMeshResult::CROSSED_TO_WALL;
 		}
 
-		falling_blocked_by_wall_ahead = height_to_platform <= r_agent.get_fp_data().collision_height;
+		//falling_blocked_by_wall_ahead = height_to_platform <= r_agent.get_fp_data().collision_height;
 	}
 
 	// Have we landed directly on a jump poly?
 	// But ONLY if we are set to allow jump downs.
-	if (!falling_blocked_by_wall_ahead && is_link_internal_jump_down(p_source_wall_id)) {
+	//if (allow_jump_links && !falling_blocked_by_wall_ahead && is_link_internal_jump_down(p_source_wall_id)) {
+	if (allow_jump_links && is_link_internal_jump_down(p_source_wall_id)) {
 		i32 highest_poly_height = INT32_MIN;
 		u32 best_jump_poly = UINT32_MAX;
 
@@ -1380,7 +1389,7 @@ bool Mesh::_can_jump_to_wall(const Agent &p_agent, u32 p_dest_wall_id, const IPo
 }
 
 bool Mesh::move_to_new_mesh(const IPoint2 &p_from, const IPoint2 &p_vel, MoveInfo &r_info) const {
-	if (r_info.agent->guard_external_jump_links) {
+	if (!r_info.agent->use_external_jump_links) {
 		return false;
 	}
 
@@ -2275,7 +2284,7 @@ i32 Mesh::find_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_c
 	// Convert local float height to fixed point.
 	//height = (height - model_bound.aabb.position.y) * model_bound.quantize_scale_64;
 	//return Math::round32(height);
-	
+
 	i32 h = model_bound.height_to_integer_space(height);
 	return h;
 }

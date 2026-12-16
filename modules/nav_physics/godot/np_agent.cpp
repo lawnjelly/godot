@@ -632,9 +632,9 @@ void NPAgent::_update_params() {
 
 	agent->callback.user_data = (uint64_t)this;
 
-	agent->guard_internal_cross_links = data.get_bool_param(BOOL_PARAM_LINKS_CROSS) == false;
-	agent->guard_internal_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_JUMP) == false;
-	agent->guard_external_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_EXTERNAL) == false;
+	agent->use_internal_cross_links = data.get_bool_param(BOOL_PARAM_LINKS_CROSS);
+	agent->use_internal_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_JUMP);
+	agent->use_external_jump_links = data.get_bool_param(BOOL_PARAM_LINKS_EXTERNAL);
 
 	agent->is_npc = data.get_bool_param(BOOL_PARAM_IS_NPC);
 
