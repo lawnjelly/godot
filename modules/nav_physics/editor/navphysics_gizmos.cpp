@@ -140,6 +140,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	for (uint32_t n = 0; n < drop_link_verts.size(); n++) {
 		drop_link_verts.set(n, drop_link_verts[n] + off);
 	}
+	for (uint32_t n = 0; n < jump_link_verts.size(); n++) {
+		jump_link_verts.set(n, jump_link_verts[n] + off);
+	}
 
 	{
 		//		PoolVector<Vector3>::Write tw = tmeshfaces.write();
@@ -318,10 +321,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 
 #endif
 
-	if (lines.size()) {
-		//p_gizmo->add_lines(lines, navmesh->is_enabled() ? edge_material : edge_material_disabled);
-		p_gizmo->add_lines(lines, edge_material);
-	}
+	//	if (lines.size()) {
+	//		p_gizmo->add_lines(lines, edge_material);
+	//	}
 	if (external_wall_connection_lines.size()) {
 		p_gizmo->add_lines(external_wall_connection_lines, external_connection_material);
 	}
@@ -338,6 +340,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 		p_gizmo->add_lines(jump_all_lines, jump_all_connection_material);
 	}
 
+	if (jump_link_verts.size()) {
+		p_gizmo->add_lines(jump_link_verts, edge_material);
+	}
 	if (drop_link_verts.size()) {
 		p_gizmo->add_lines(drop_link_verts, external_connection_material);
 	}

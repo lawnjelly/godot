@@ -4,9 +4,9 @@
 #pragma once
 
 #include "navphysics_agent.h"
+#include "navphysics_common.h"
 #include "navphysics_poi.h"
 #include "navphysics_pointf.h"
-#include "navphysics_common.h"
 #include "navphysics_pointi.h"
 #include "navphysics_poly_finder.h"
 #include "navphysics_rect.h"
@@ -31,7 +31,7 @@ struct CompactMesh {
 		u32 first_drop_poly = 0;
 		u32 num_drop_polys = 0;
 	};
-	
+
 	struct JumpEdge {
 		u32 from_edge_id = 0;
 		u32 first_to_edge = 0;
@@ -47,9 +47,9 @@ struct CompactMesh {
 
 	Data floor;
 	Data ceiling;
-	
+
 	ModelBound bound;
-	
+
 	Span<DropEdge> drop_edges;
 	Span<u32> drop_polys;
 	Span<JumpEdge> jump_edges;
@@ -75,7 +75,7 @@ struct CompactMeshData {
 
 	Data floor;
 	Data ceiling;
-	
+
 	// Integer to model space.
 	ModelBound bound;
 
@@ -133,7 +133,7 @@ class Mesh {
 
 	SubMesh ceiling;
 	SubMesh floor;
-	
+
 	ModelBound model_bound;
 
 	TVector<u32> _links;
@@ -197,7 +197,7 @@ public:
 	//	};
 
 	bool is_valid() const { return data.is_valid; }
-	const ModelBound &get_model_bound() const {return model_bound;}
+	const ModelBound &get_model_bound() const { return model_bound; }
 
 private:
 	CompactMesh::Params mesh_params;
@@ -215,7 +215,7 @@ private:
 		u32 agent_lip = 1000;
 
 	} extension_data;
-	
+
 	// Stored from an Edge.
 	// Jump link to another wall,
 	// or to a drop poly below.
@@ -256,11 +256,11 @@ private:
 		}
 	} drop_data;
 
-//	freal _f32_to_fp_scale;
-//	FPoint3 _f32_to_fp_offset;
+	//	freal _f32_to_fp_scale;
+	//	FPoint3 _f32_to_fp_offset;
 
-//	freal _fp_to_f32_scale;
-//	FPoint3 _fp_to_f32_offset;
+	//	freal _fp_to_f32_scale;
+	//	FPoint3 _fp_to_f32_offset;
 
 	//AABB _aabb;
 	AABB _extended_aabb;
@@ -370,9 +370,10 @@ protected:
 
 	// Polys.
 	u32 get_num_polys(bool p_ceiling = false) const { return p_ceiling ? ceiling.get_num_polys() : floor.get_num_polys(); }
-	
+
 public:
 	const Poly &get_poly(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.polys[p_idx] : floor.polys[p_idx]; }
+
 protected:
 	Poly &get_poly(u32 p_idx, bool p_ceiling = false) { return p_ceiling ? ceiling.polys[p_idx] : floor.polys[p_idx]; }
 
@@ -442,20 +443,20 @@ public:
 
 	IPoint3 float_to_fixed_point(const FPoint3 &p_pt) const {
 		return model_bound.to_integer_space(p_pt);
-//		FPoint3 res;
-//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
-//		res.y = (p_pt.y + _f32_to_fp_offset.y) * _f32_to_fp_scale;
-//		res.z = (p_pt.z + _f32_to_fp_offset.z) * _f32_to_fp_scale;
-//		return IPoint3::round_from(res);
+		//		FPoint3 res;
+		//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
+		//		res.y = (p_pt.y + _f32_to_fp_offset.y) * _f32_to_fp_scale;
+		//		res.z = (p_pt.z + _f32_to_fp_offset.z) * _f32_to_fp_scale;
+		//		return IPoint3::round_from(res);
 	}
 
 	FPoint3 fixed_point_to_float(const IPoint3 p_pt) const {
 		return model_bound.to_model_space(p_pt);
-//		FPoint3 res;
-//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
-//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.y;
-//		res.z = (p_pt.z * _fp_to_f32_scale) + _fp_to_f32_offset.z;
-//		return res;
+		//		FPoint3 res;
+		//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
+		//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.y;
+		//		res.z = (p_pt.z * _fp_to_f32_scale) + _fp_to_f32_offset.z;
+		//		return res;
 	}
 
 protected:
@@ -465,18 +466,18 @@ protected:
 
 	IPoint2 float2_to_fixed_point2(const FPoint2 p_pt) const {
 		return model_bound.to_integer_space(p_pt);
-//		IPoint2 res;
-//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
-//		res.y = (p_pt.y + _f32_to_fp_offset.z) * _f32_to_fp_scale;
-//		return res;
+		//		IPoint2 res;
+		//		res.x = (p_pt.x + _f32_to_fp_offset.x) * _f32_to_fp_scale;
+		//		res.y = (p_pt.y + _f32_to_fp_offset.z) * _f32_to_fp_scale;
+		//		return res;
 	}
 
 	FPoint2 fixed_point2_to_float2(const IPoint2 p_pt) const {
 		return model_bound.to_model_space(p_pt);
-//		FPoint2 res;
-//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
-//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.z;
-//		return res;
+		//		FPoint2 res;
+		//		res.x = (p_pt.x * _fp_to_f32_scale) + _fp_to_f32_offset.x;
+		//		res.y = (p_pt.y * _fp_to_f32_scale) + _fp_to_f32_offset.z;
+		//		return res;
 	}
 
 	FPoint3 fixed_point2_to_float(const IPoint2 p_pt) const {
@@ -633,6 +634,7 @@ private:
 		r_a = get_vert(ind_a).xz();
 		r_b = get_vert(ind_b).xz();
 	}
+
 public:
 	void get_wall_verts3(u32 p_wall_id, IPoint3 &r_a, IPoint3 &r_b) const {
 		u32 ind_a = get_ind(p_wall_id);
@@ -641,6 +643,14 @@ public:
 		r_a = get_vert(ind_a);
 		r_b = get_vert(ind_b);
 	}
+	IPoint3 get_wall_center(u32 p_wall_id) const {
+		IPoint3 a, b;
+		get_wall_verts3(p_wall_id, a, b);
+
+		// There will be a small bucket error here.
+		return a + ((b - a) / 2);
+	}
+
 private:
 	void get_swapped_wall_verts(u32 p_wall_id, IPoint2 &r_a, IPoint2 &r_b) const {
 		u32 ind_a = get_ind(p_wall_id);

@@ -78,7 +78,7 @@ public:
 		Span<u32> drop_polys;
 
 		Span<CompactMesh::JumpEdge> jump_edges;
-		Span<u32> jump_link_polys;
+		Span<u32> jump_link_wall_ids;
 
 		// Num indices will be twice the number of connecting walls.
 		struct ConnectionList {

@@ -1218,7 +1218,7 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 	d.drop_polys = p_mesh.drop_data.polys.span();
 
 	d.jump_edges = p_mesh.jump_data.internal_jump_links.span();
-	d.jump_link_polys = p_mesh.jump_data.jump_link_wall_ids.span();
+	d.jump_link_wall_ids = p_mesh.jump_data.jump_link_wall_ids.span();
 
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
 		const Vector<u32> &src_ids = p_mesh.data.connections[c].wall_ids;
@@ -1300,10 +1300,10 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		return false;
 
 	u32 num_jump_edges = 0;
-	u32 num_jump_link_polys = 0;
+	u32 num_jump_link_wall_ids = 0;
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_edges))
 		return false;
-	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_link_polys))
+	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_link_wall_ids))
 		return false;
 
 	// 1. Read counts
@@ -1501,8 +1501,8 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	// Jump links.
 	Vector<CompactMesh::JumpEdge> jump_edges;
 	jump_edges.resize(num_jump_edges);
-	Vector<u32> jump_link_polys;
-	jump_link_polys.resize(num_jump_link_polys);
+	Vector<u32> jump_link_wall_ids;
+	jump_link_wall_ids.resize(num_jump_link_wall_ids);
 	for (u32 n = 0; n < jump_edges.size(); n++) {
 		CompactMesh::JumpEdge &je = jump_edges[n];
 		if (!RawLoader::read_u32(&p_data, p_num_bytes, je.from_edge_id)) {
@@ -1518,8 +1518,8 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 			return false;
 		}
 	}
-	for (u32 n = 0; n < jump_link_polys.size(); n++) {
-		if (!RawLoader::read_u32(&p_data, p_num_bytes, jump_link_polys[n])) {
+	for (u32 n = 0; n < jump_link_wall_ids.size(); n++) {
+		if (!RawLoader::read_u32(&p_data, p_num_bytes, jump_link_wall_ids[n])) {
 			log("Failed to read jump link poly.");
 			return false;
 		}
@@ -1554,7 +1554,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	md.drop_polys = drop_polys.span();
 
 	md.jump_edges = jump_edges.span();
-	md.jump_link_polys = jump_link_polys.span();
+	md.jump_link_wall_ids = jump_link_wall_ids.span();
 
 	r_mesh.data.is_valid = load_working_data(md, r_mesh);
 
@@ -1602,7 +1602,7 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_u32(_save_data, md.drop_polys.size());
 
 	RawLoader::write_u32(_save_data, md.jump_edges.size());
-	RawLoader::write_u32(_save_data, md.jump_link_polys.size());
+	RawLoader::write_u32(_save_data, md.jump_link_wall_ids.size());
 
 	// 1. Write counts
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
@@ -1650,8 +1650,8 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 		RawLoader::write_u32(_save_data, je.first_to_edge);
 		RawLoader::write_u32(_save_data, je.num_to_edges);
 	}
-	for (u32 n = 0; n < md.jump_link_polys.size(); n++) {
-		RawLoader::write_u32(_save_data, md.jump_link_polys[n]);
+	for (u32 n = 0; n < md.jump_link_wall_ids.size(); n++) {
+		RawLoader::write_u32(_save_data, md.jump_link_wall_ids[n]);
 	}
 
 	// 2. Write wall IDs
@@ -1759,7 +1759,7 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 
 	// Jump links.
 	r_mesh.jump_data.internal_jump_links = Vector(p_data.jump_edges);
-	r_mesh.jump_data.jump_link_wall_ids = Vector(p_data.jump_link_polys);
+	r_mesh.jump_data.jump_link_wall_ids = Vector(p_data.jump_link_wall_ids);
 
 	_load(r_mesh);
 
