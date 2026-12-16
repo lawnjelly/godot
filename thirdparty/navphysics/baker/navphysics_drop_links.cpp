@@ -5,6 +5,55 @@
 
 namespace NavPhysics {
 
+static bool _segment_intersects_poly_xz(const IPoint3 &p_a, const IPoint3 &p_b,
+		const Baker::NavMeshData &p_mesh, u32 p_poly_idx) {
+	const Baker::NavPoly &poly = p_mesh.polys[p_poly_idx];
+	const u32 m = poly.num_indices;
+	if (m < 3) {
+		return false;
+	}
+
+	u64 min_num = 0, min_den = 1;
+	u64 max_num = 1, max_den = 1;
+
+	for (u32 k = 0; k < m; ++k) {
+		const IPoint3 &v0 = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + k].vert];
+		const IPoint3 &v1 = p_mesh.vertices[p_mesh.poly_verts[poly.first_index + ((k + 1) % m)].vert];
+
+		const i64 fa = IPoint3::cross_xz(v0, v1, p_a);
+		const i64 fb = IPoint3::cross_xz(v0, v1, p_b);
+
+		if (fa < 0 && fb < 0) {
+			return false;
+		}
+		if (fa >= 0 && fb >= 0) {
+			continue;
+		}
+
+		if (fa < 0) {
+			const u64 num = static_cast<u64>(-fa);
+			const u64 den = static_cast<u64>(fb - fa);
+			if (Math::U128::mul_u64(num, min_den) > Math::U128::mul_u64(min_num, den)) {
+				min_num = num;
+				min_den = den;
+			}
+		} else {
+			const u64 num = static_cast<u64>(fa);
+			const u64 den = static_cast<u64>(fa - fb);
+			if (Math::U128::mul_u64(num, max_den) < Math::U128::mul_u64(max_num, den)) {
+				max_num = num;
+				max_den = den;
+			}
+		}
+
+		if (Math::U128::mul_u64(min_num, max_den) > Math::U128::mul_u64(max_num, min_den)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static inline i64 _drop_round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2, u64 p_abs_area2) {
 	const Math::U128 t1 = Math::U128::mul_u64(Math::uabs64(p_w1), Math::uabs64(p_dy1));
 	const Math::U128 t2 = Math::U128::mul_u64(Math::uabs64(p_w2), Math::uabs64(p_dy2));
@@ -432,6 +481,13 @@ void DropLinks::resolve_drop_polys(const Baker &p_baker, const Vector<Baker::Dro
 
 						const u32 target_poly = find_poly_at_point(dp.land_pos);
 						if (target_poly == UINT32_MAX || target_poly == p) {
+							continue;
+						}
+
+						const PolyBounds &tpb = poly_bounds[target_poly];
+						if (MAX(A.x, B.x) < tpb.min_x || MIN(A.x, B.x) > tpb.max_x ||
+								MAX(A.z, B.z) < tpb.min_z || MIN(A.z, B.z) > tpb.max_z ||
+								!_segment_intersects_poly_xz(A, B, r_mesh, target_poly)) {
 							continue;
 						}
 
