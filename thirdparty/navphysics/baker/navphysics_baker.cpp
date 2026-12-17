@@ -40,6 +40,77 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
+void Baker::_smooth_open_span_heights(u32 p_passes, i32 agent_height_units, i32 max_shift_units) {
+	const u32 count = open_spans.size();
+	if (p_passes == 0 || count == 0) {
+		return;
+	}
+
+	Vector<i32> orig_y;
+	Vector<i32> max_safe_y;
+	Vector<i32> next_y;
+	orig_y.resize(count);
+	max_safe_y.resize(count);
+	next_y.resize(count);
+
+	for (u32 i = 0; i < count; ++i) {
+		const OpenSpan &s = open_spans[i];
+		orig_y[i] = s.y;
+		if (s.height == OpenSpan::OPEN_SKY) {
+			max_safe_y[i] = INT32_MAX;
+		} else {
+			const i64 ceil_y = static_cast<i64>(s.y) + s.height;
+			const i64 safe = ceil_y - agent_height_units;
+			max_safe_y[i] = (safe < s.y) ? s.y : static_cast<i32>(MIN(safe, static_cast<i64>(INT32_MAX)));
+		}
+	}
+
+	for (u32 pass = 0; pass < p_passes; ++pass) {
+		for (u32 i = 0; i < count; ++i) {
+			const OpenSpan &s = open_spans[i];
+			const i32 cy = s.y;
+			i64 sum_y = static_cast<i64>(cy) * 2;
+			i64 weight_sum = 2;
+
+			// Axis-symmetric smoothing: only average along an axis when both opposite
+			// neighbors are linked. Preserves linear slopes and open roof edges with
+			// zero drift while smoothing local bumps, plank seams, and curvature.
+			for (int axis = 0; axis < 2; ++axis) {
+				const u32 c0 = s.con[axis * 2];
+				const u32 c1 = s.con[axis * 2 + 1];
+				if (c0 != UINT32_MAX && c1 != UINT32_MAX) {
+					sum_y += static_cast<i64>(open_spans[c0].y) + static_cast<i64>(open_spans[c1].y);
+					weight_sum += 2;
+				}
+			}
+
+			if (weight_sum == 2) {
+				next_y[i] = cy;
+				continue;
+			}
+
+			const i64 half_w = weight_sum >> 1;
+			const i32 avg_y = static_cast<i32>((sum_y >= 0) ? ((sum_y + half_w) / weight_sum) : ((sum_y - half_w) / weight_sum));
+			const i32 min_y = static_cast<i32>(MAX(static_cast<i64>(INT32_MIN), static_cast<i64>(orig_y[i]) - max_shift_units));
+			const i32 max_y = static_cast<i32>(MIN(static_cast<i64>(max_safe_y[i]), static_cast<i64>(orig_y[i]) + max_shift_units));
+			next_y[i] = CLAMP(avg_y, min_y, max_y);
+		}
+
+		for (u32 i = 0; i < count; ++i) {
+			open_spans[i].y = next_y[i];
+		}
+	}
+
+	for (u32 i = 0; i < count; ++i) {
+		OpenSpan &s = open_spans[i];
+		if (s.height != OpenSpan::OPEN_SKY) {
+			const i64 ceil_y = static_cast<i64>(orig_y[i]) + s.height;
+			const i64 new_h = ceil_y - s.y;
+			s.height = (new_h >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(MAX(static_cast<i64>(agent_height_units), new_h));
+		}
+	}
+}
+
 void Baker::_promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units) {
 	if (max_kerb_units <= 0 || open_spans.is_empty()) {
 		return;
@@ -1499,8 +1570,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const freal min_slope_climb = static_cast<freal>(1.5) * parameters.voxel_cell_size *
 			Math::tan_real(Math::deg2rad(parameters.walkable_slope));
 	const freal floor_link_climb = MAX(parameters.max_climb, min_slope_climb);
+
 	const freal min_y_dev = MAX(parameters.voxel_cell_size, floor_link_climb * static_cast<freal>(0.6));
-	parameters.max_y_deviation = MAX(MIN(parameters.max_y_deviation, MAX(parameters.max_climb * static_cast<freal>(0.6), static_cast<freal>(0.05))), min_y_dev);
+	parameters.max_y_deviation = CLAMP(parameters.max_y_deviation, min_y_dev, parameters.agent_height * static_cast<freal>(0.5));
 
 	Parameters parameters_ceiling = parameters;
 	parameters_ceiling.walkable_slope = 60.0;
@@ -1681,10 +1753,14 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	const i32 min_jump_dy = MAX(post_fallback_y_dev, int_params_floor.max_climb_units / 2);
 	Vector<DropProbe> drop_probes;
 
+	// 6. Bake tiles.
 	// Make sure the solid grid is ready to take incoming tiles.
 	solid_grid.init(data.tile_dims.x, data.tile_dims.y);
 
-	// 6. Bake tiles.
+	const u32 floor_smooth_passes = (parameters.height_smooth_radius > 0 && parameters.voxel_cell_size > 0)
+			? static_cast<u32>(CLAMP(std::llround(static_cast<f64>(parameters.height_smooth_radius) / static_cast<f64>(parameters.voxel_cell_size)), 0LL, 16LL))
+			: 0u;
+
 	for (i32 y = 0; y < data.tile_dims.y; y++) {
 		for (i32 x = 0; x < data.tile_dims.x; x++) {
 			Tile &tile = data.get_tile(IPoint2(x, y));
@@ -1735,6 +1811,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						is_ceiling ? curr_ip.link_climb_units : curr_ip.max_kerb_units);
 
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
+				if (!is_ceiling && floor_smooth_passes > 0) {
+					_smooth_open_span_heights(floor_smooth_passes, curr_ip.agent_height_units,
+							MAX(curr_ip.max_y_deviation_units, curr_ip.max_kerb_units));
+				}
+
 				_build_regions_monotone();
 				_merge_small_regions(16);
 
@@ -1762,66 +1843,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						curr_ip.max_y_deviation_units,
 						curr_ip.link_climb_units,
 						curr_ip.min_sin_sq_q30);
-#if 0				
-				
-				////
-				_trace_region_contours(contours, !is_ceiling,
-						tile.rect.position.x, tile.rect.position.y,
-						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
-
-				
-				// Before the tile loop:
-				RegionContour worst_contour;
-				u32 worst_pre_n = 0;
-				i32 worst_tx = 0, worst_ty = 0;
-				
-					   // Inside the tile loop around simplify_contour:
-				for (u32 i = 0; i < contours.size(); ++i) {
-					const u32 pre_n = contours[i].verts.size();
-					mesh_builder.simplify_contour(contours[i],
-							data.tile_width_units,
-							curr_ip.contour_max_error_units,
-							curr_ip.max_y_deviation_units,
-							curr_ip.contour_max_edge_len_units);
-					if (!is_ceiling && contours[i].verts.size() > worst_contour.verts.size()) {
-						worst_contour = contours[i];
-						worst_pre_n = pre_n;
-						worst_tx = x;
-						worst_ty = y;
-					}
-				}
-				
-					   // After the tile loop (before Step 7):
-				if (!worst_contour.verts.is_empty()) {
-					log(String("[WorstContour] tile=(") + worst_tx + "," + worst_ty + ") pre=" + worst_pre_n + " post=" + worst_contour.verts.size());
-					const u32 lim = MIN(worst_contour.verts.size(), 30u);
-					for (u32 k = 0; k < lim; ++k) {
-						const ContourVert &cv = worst_contour.verts[k];
-						log(String("  [") + k + "] (" + cv.x + "," + cv.y + "," + cv.z + ") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags);
-					}
-				}				
-				/////
-
-				/*
-								for (u32 i = 0; i < contours.size(); ++i) {
-									mesh_builder.simplify_contour(contours[i],
-											data.tile_width_units,
-											curr_ip.contour_max_error_units,
-											curr_ip.max_y_deviation_units,
-											curr_ip.contour_max_edge_len_units);
-								}
-				*/
-
-				mesh_builder.build_tile_polygons(
-						contours,
-						is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh,
-						is_ceiling ? weld_map_ceiling : weld_map_floor,
-						tile.rect.position.x,
-						tile.rect.position.y,
-						parameters.max_verts_per_poly,
-						curr_ip.max_y_deviation_units,
-						curr_ip.min_sin_sq_q30);
-#endif
 			}
 		}
 	}
@@ -1901,31 +1922,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 			log(String("[PolyCount] post_mark_jump=") + mesh.polys.size());
 
-#if 0
-			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
-			const i32 drop_xz_dist = curr_ip.agent_radius_units + ledge_erode_pad + ((5 * curr_ip.voxel_size_units + 1) / 2);
-			const i32 max_xz_dist = MAX(drop_xz_dist, curr_ip.max_jump_distance_units);
-			const i32 min_jump_dy = MAX(post_fallback_y_dev, curr_ip.max_climb_units / 2);
-			const i32 split_margin = MAX(2 * curr_ip.voxel_size_units, curr_ip.agent_radius_units / 2);
-
-			pp.mark_jump_edges(
-					this,
-					mesh,
-					curr_ip.max_jump_height_units,
-					curr_ip.max_drop_height_units,
-					min_jump_dy,
-					max_xz_dist,
-					split_margin,
-					curr_ip.voxel_size_units,
-					curr_parameters.max_verts_per_poly,
-					post_min_sin_sq_q30,
-					curr_ip.max_y_deviation_units,
-					post_min_normal_len_sq,
-					post_min_edge_len,
-					post_min_altitude,
-					post_fallback_y_dev,
-					post_min_collapse_len);
-#endif
 #ifdef NP_DEV_ENABLED
 			PostProcess::validate_mesh(mesh, "after_jump_up", true, post_min_edge_len, post_min_altitude, post_min_sin_sq_q30);
 #endif
@@ -1937,40 +1933,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				JumpLinks::resolve_jump_links(*this, curr_ip, min_jump_dy, mesh);
 			}
 		}
-#if 0
-		const bool has_jumps = (curr_ip.max_jump_height_units > 0) || (curr_parameters.max_drop_height >= 0);
-		if (!is_ceiling && has_jumps) {
-			//if (!is_ceiling && curr_ip.max_jump_height_units > 0) {
-			const i32 ledge_erode_pad = curr_parameters.erode_ledges ? curr_ip.agent_radius_units : 0;
-			const i32 max_xz_dist = curr_ip.agent_radius_units + ledge_erode_pad + ((5 * curr_ip.voxel_size_units + 1) / 2);
-			const i32 min_jump_dy = MAX(post_fallback_y_dev, curr_ip.max_climb_units / 2);
-			const i32 split_margin = MAX(2 * curr_ip.voxel_size_units, curr_ip.agent_radius_units / 2);
-
-			pp.mark_jump_edges(
-					mesh,
-					curr_ip.max_jump_height_units,
-					curr_ip.max_drop_height_units,
-					min_jump_dy,
-					max_xz_dist,
-					split_margin,
-					curr_ip.voxel_size_units,
-					curr_parameters.max_verts_per_poly,
-					post_min_sin_sq_q30,
-					curr_ip.max_y_deviation_units,
-					post_min_normal_len_sq,
-					post_min_edge_len,
-					post_min_altitude,
-					post_fallback_y_dev,
-					post_min_collapse_len);
-#ifdef NP_DEV_ENABLED
-			PostProcess::validate_mesh(mesh, "after_jump_up", true, post_min_edge_len, post_min_altitude, post_min_sin_sq_q30);
-#endif
-		}
-
-		if (!is_ceiling) {
-			DropLinks::resolve_drop_polys(*this, drop_probes, min_jump_dy, mesh);
-		}
-#endif
 	}
 
 	// 8. Flip the ceiling so it points downward in the output.

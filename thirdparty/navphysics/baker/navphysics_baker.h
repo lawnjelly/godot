@@ -151,7 +151,8 @@ public:
 		freal max_jump_distance = 0.5; // Max XZ distance in world space between jump edges (<= 0 disables edge-to-edge jump links)
 		freal walkable_slope = 45;
 		u32 max_verts_per_poly = 6;
-		freal max_y_deviation = 0.08;
+		freal max_y_deviation = 0.11; // 0.08
+		freal height_smooth_radius = 0.20; // World-space height smoothing radius on walkable spans (0 = disabled).
 		freal contour_max_error_voxels = 1.3;
 		freal contour_max_edge_length = 0; // 0 is disabled.
 		bool input_is_counter_clockwise = true;
@@ -371,6 +372,7 @@ private:
 
 	void _promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units);
 	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, i32 max_kerb_units);
+	void _smooth_open_span_heights(u32 p_passes, i32 agent_height_units, i32 max_shift_units);
 
 	void _dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units, i32 link_climb_units, i32 merge_eps_units, bool is_ceiling);
 	void _build_regions_monotone();
