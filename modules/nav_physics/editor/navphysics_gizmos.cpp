@@ -321,9 +321,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 
 #endif
 
-	//	if (lines.size()) {
-	//		p_gizmo->add_lines(lines, edge_material);
-	//	}
+	if (lines.size()) {
+		p_gizmo->add_lines(lines, edge_material);
+	}
 	if (external_wall_connection_lines.size()) {
 		p_gizmo->add_lines(external_wall_connection_lines, external_connection_material);
 	}
@@ -341,9 +341,9 @@ void NavPhysicsMeshSpatialGizmoPlugin::redraw(EditorSpatialGizmo *p_gizmo) {
 	}
 
 	if (jump_link_verts.size()) {
-		p_gizmo->add_lines(jump_link_verts, edge_material);
+		p_gizmo->add_lines(jump_link_verts, external_connection_material);
 	}
 	if (drop_link_verts.size()) {
-		p_gizmo->add_lines(drop_link_verts, external_connection_material);
+		p_gizmo->add_lines(drop_link_verts, jump_up_connection_material);
 	}
 }
