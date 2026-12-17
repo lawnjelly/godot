@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "../navphysics_defines.h"
 #include "../navphysics_common.h"
+#include "../navphysics_defines.h"
 #include "../navphysics_plane.h"
 #include "../navphysics_pointf.h"
 #include "../navphysics_pointi.h"
@@ -230,6 +230,7 @@ private:
 		u32 con[4] = {}; // Neighbor OpenSpan index in directions: 0=(-X), 1=(+X), 2=(-Z), 3=(+Z)
 		u16 region_id = 0;
 		bool eroded = false;
+		bool is_kerb = false;
 		OpenSpan() {
 			con[0] = UINT32_MAX;
 			con[1] = UINT32_MAX;
@@ -367,7 +368,10 @@ private:
 
 	void _consolidate_spans(u32 p_line_id, i32 merge_eps_units);
 	void _build_open_spans(i32 agent_height_units, bool is_ceiling);
-	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units);
+
+	void _promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units);
+	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, i32 max_kerb_units);
+
 	void _dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units, i32 link_climb_units, i32 merge_eps_units, bool is_ceiling);
 	void _build_regions_monotone();
 	void _erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units, i32 wall_eps_units, bool is_ceiling);

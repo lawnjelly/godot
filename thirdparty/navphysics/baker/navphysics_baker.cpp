@@ -40,6 +40,199 @@ static inline i64 _round_div_bary_s128(i64 p_w1, i64 p_dy1, i64 p_w2, i64 p_dy2,
 	return out_neg ? -static_cast<i64>(q) : static_cast<i64>(q);
 }
 
+void Baker::_promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units) {
+	if (max_kerb_units <= 0 || open_spans.is_empty()) {
+		return;
+	}
+
+	const u32 grid_dim = WIDTH_VOXELS;
+	constexpr int dx[4] = { -1, 1, 0, 0 };
+	constexpr int dz[4] = { 0, 0, -1, 1 };
+	constexpr int opp_dir[4] = { 1, 0, 3, 2 };
+
+	struct ExtraKerb {
+		OpenSpan span;
+		i32 next = -1;
+	};
+
+	Vector<i32> cell_head;
+	cell_head.resize(NUM_VOXELS);
+	for (u32 i = 0; i < NUM_VOXELS; ++i) {
+		cell_head[i] = -1;
+	}
+	Vector<ExtraKerb> extras;
+
+	auto has_overlapping_span = [&](u32 cid, i64 cand_y) -> bool {
+		const OpenCell &cell = open_cells[cid];
+		for (u32 oi = 0; oi < cell.count; ++oi) {
+			if (Math::uabs64(static_cast<i64>(open_spans[cell.index + oi].y) - cand_y) < static_cast<u64>(agent_height_units)) {
+				return true;
+			}
+		}
+		for (i32 ei = cell_head[cid]; ei != -1; ei = extras[ei].next) {
+			if (Math::uabs64(static_cast<i64>(extras[ei].span.y) - cand_y) < static_cast<u64>(agent_height_units)) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	for (u32 z = 1; z + 1 < grid_dim; ++z) {
+		for (u32 x = 1; x + 1 < grid_dim; ++x) {
+			const u32 cid = z * grid_dim + x;
+			const Line &l = voxels.get_line(cid);
+			const u32 scount = l.spans.size();
+
+			for (u32 i = 0; i < scount; ++i) {
+				const LSpan &sp = l.spans[i];
+				if (sp.walkable_top) {
+					continue;
+				}
+
+				const i64 next_ceil_y = (i + 1 < scount) ? static_cast<i64>(l.spans[i + 1].y_min) : INT64_MAX;
+				const i64 kerb_clearance = (next_ceil_y == INT64_MAX) ? INT64_MAX : (next_ceil_y - sp.y_max);
+				if (kerb_clearance < agent_height_units) {
+					continue;
+				}
+
+				if (has_overlapping_span(cid, sp.y_max)) {
+					continue;
+				}
+
+				bool has_seam = false;
+				i32 best_seam_y = 0;
+				u64 best_seam_dy = UINT64_MAX;
+				bool has_kerb = false;
+
+				// Evaluate all 4 directions so a seam on one axis always takes priority over a 1-sided kerb on the other.
+				for (int dir = 0; dir < 4; ++dir) {
+					const u32 nx = static_cast<u32>(static_cast<int>(x) + dx[dir]);
+					const u32 nz = static_cast<u32>(static_cast<int>(z) + dz[dir]);
+					const OpenCell &nc = open_cells[nz * grid_dim + nx];
+
+					const int odir = opp_dir[dir];
+					const u32 ox = static_cast<u32>(static_cast<int>(x) + dx[odir]);
+					const u32 oz = static_cast<u32>(static_cast<int>(z) + dz[odir]);
+					const OpenCell &oc = open_cells[oz * grid_dim + ox];
+					const Line &ol = voxels.get_line(oz * grid_dim + ox);
+
+					for (u32 j = 0; j < nc.count; ++j) {
+						const OpenSpan &ns = open_spans[nc.index + j];
+						if (static_cast<i64>(sp.y_max) < static_cast<i64>(ns.y) - link_climb_units ||
+								static_cast<i64>(sp.y_max) > static_cast<i64>(ns.y) + max_kerb_units) {
+							continue;
+						}
+
+						const i64 ns_ceil = (ns.height == OpenSpan::OPEN_SKY) ? INT64_MAX : (static_cast<i64>(ns.y) + ns.height);
+						if (ns_ceil != INT64_MAX && ns_ceil < static_cast<i64>(sp.y_max) + agent_height_units) {
+							continue;
+						}
+
+						// 1. Check if the opposite side also has a walkable floor within link_climb_units -> seam cap.
+						//    Only check dir < odir (i.e. -X/+X once and -Z/+Z once) to avoid testing pairs twice.
+						if (dir == 0 || dir == 2) {
+							for (u32 oj = 0; oj < oc.count; ++oj) {
+								const OpenSpan &opp_ns = open_spans[oc.index + oj];
+								if (static_cast<i64>(sp.y_max) < static_cast<i64>(opp_ns.y) - link_climb_units ||
+										static_cast<i64>(sp.y_max) > static_cast<i64>(opp_ns.y) + max_kerb_units) {
+									continue;
+								}
+
+								const u64 floor_dy = Math::uabs64(static_cast<i64>(ns.y) - opp_ns.y);
+								if (floor_dy > static_cast<u64>(link_climb_units)) {
+									continue;
+								}
+
+								const i32 cand_seam_y = static_cast<i32>((static_cast<i64>(ns.y) + opp_ns.y) >> 1);
+								const i64 req_head = MAX(static_cast<i64>(sp.y_max), static_cast<i64>(cand_seam_y)) + agent_height_units;
+
+								const i64 seam_clearance = (next_ceil_y == INT64_MAX) ? INT64_MAX : (next_ceil_y - cand_seam_y);
+								if (seam_clearance < agent_height_units) {
+									continue;
+								}
+								if (ns_ceil != INT64_MAX && ns_ceil < req_head) {
+									continue;
+								}
+								const i64 opp_ceil = (opp_ns.height == OpenSpan::OPEN_SKY) ? INT64_MAX : (static_cast<i64>(opp_ns.y) + opp_ns.height);
+								if (opp_ceil != INT64_MAX && opp_ceil < req_head) {
+									continue;
+								}
+								if (has_overlapping_span(cid, cand_seam_y)) {
+									continue;
+								}
+
+								if (!has_seam || floor_dy < best_seam_dy) {
+									has_seam = true;
+									best_seam_y = cand_seam_y;
+									best_seam_dy = floor_dy;
+								}
+							}
+						}
+
+						// 2. Otherwise check if this is a valid 1-sided kerb/wire (not the foot of a taller wall/slope).
+						if (!has_seam && !has_kerb) {
+							const i64 opp_wall_min = static_cast<i64>(ns.y) + max_kerb_units;
+							const i64 opp_head_max = static_cast<i64>(sp.y_max) + agent_height_units;
+							bool backed_by_tall_wall = false;
+							for (u32 ok = 0; ok < ol.spans.size(); ++ok) {
+								const LSpan &os = ol.spans[ok];
+								if (static_cast<i64>(os.y_max) > opp_wall_min && static_cast<i64>(os.y_min) < opp_head_max) {
+									backed_by_tall_wall = true;
+									break;
+								}
+							}
+							if (!backed_by_tall_wall) {
+								has_kerb = true;
+							}
+						}
+					}
+				}
+
+				if (has_seam) {
+					const i64 seam_clearance = (next_ceil_y == INT64_MAX) ? INT64_MAX : (next_ceil_y - best_seam_y);
+					OpenSpan ks;
+					ks.y = best_seam_y;
+					ks.height = (seam_clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(seam_clearance);
+					ks.is_kerb = false;
+					const i32 new_idx = static_cast<i32>(extras.size());
+					extras.push_back({ ks, cell_head[cid] });
+					cell_head[cid] = new_idx;
+				} else if (has_kerb) {
+					OpenSpan ks;
+					ks.y = sp.y_max;
+					ks.height = (kerb_clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(kerb_clearance);
+					ks.is_kerb = true;
+					const i32 new_idx = static_cast<i32>(extras.size());
+					extras.push_back({ ks, cell_head[cid] });
+					cell_head[cid] = new_idx;
+				}
+			}
+		}
+	}
+
+	if (extras.is_empty()) {
+		return;
+	}
+
+	Vector<OpenSpan> rebuilt;
+	rebuilt.resize(open_spans.size() + extras.size());
+	u32 write_idx = 0;
+	for (u32 cid = 0; cid < NUM_VOXELS; ++cid) {
+		OpenCell &cell = open_cells[cid];
+		const u32 old_idx = cell.index;
+		const u32 old_cnt = cell.count;
+		cell.index = write_idx;
+		for (u32 i = 0; i < old_cnt; ++i) {
+			rebuilt[write_idx++] = open_spans[old_idx + i];
+		}
+		for (i32 ei = cell_head[cid]; ei != -1; ei = extras[ei].next) {
+			rebuilt[write_idx++] = extras[ei].span;
+			cell.count++;
+		}
+	}
+	open_spans = rebuilt;
+}
+
 void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		i32 link_climb_units, i32 merge_eps_units, bool is_ceiling) {
 	if (boost_radius_milli < ERODE_UNIT) {
@@ -776,9 +969,10 @@ void Baker::_build_regions_monotone() {
 				Vector<u32> run_spans;
 				u32 curr_idx = span_idx;
 				u32 curr_x = x;
+
 				while (curr_idx != UINT32_MAX && curr_x < CORE_MAX) {
 					OpenSpan &s = open_spans[curr_idx];
-					if (s.eroded || s.region_id != 0) {
+					if (s.eroded || s.region_id != 0 || s.is_kerb != span.is_kerb) {
 						break;
 					}
 					run_spans.push_back(curr_idx);
@@ -791,7 +985,8 @@ void Baker::_build_regions_monotone() {
 
 				for (u32 k = 0; k < run_spans.size(); ++k) {
 					const u32 south_idx = open_spans[run_spans[k]].con[2];
-					if (south_idx != UINT32_MAX && !open_spans[south_idx].eroded) {
+					if (south_idx != UINT32_MAX && !open_spans[south_idx].eroded &&
+							open_spans[south_idx].is_kerb == span.is_kerb) {
 						const u16 south_reg = open_spans[south_idx].region_id;
 						if (south_reg != 0) {
 							if (candidate_region == 0) {
@@ -845,7 +1040,7 @@ void Baker::_build_regions_monotone() {
 	}
 }
 
-void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units) {
+void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, i32 max_kerb_units) {
 	const u32 grid_dim = 192;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
@@ -876,8 +1071,11 @@ void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units) 
 						const u32 n_idx = ncell.index + j;
 						const OpenSpan &nspan = open_spans[n_idx];
 
+						const i32 climb_limit = (span.is_kerb || nspan.is_kerb)
+								? MAX(agent_max_climb_units, max_kerb_units)
+								: agent_max_climb_units;
 						const u64 dy = Math::uabs64(static_cast<i64>(nspan.y) - span.y);
-						if (dy > static_cast<u64>(agent_max_climb_units)) {
+						if (dy > static_cast<u64>(climb_limit)) {
 							continue;
 						}
 
@@ -1530,7 +1728,12 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				const IntParameters &curr_ip = is_ceiling ? int_params_ceiling : int_params_floor;
 
 				_build_open_spans(curr_ip.agent_height_units, is_ceiling);
-				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units);
+				if (!is_ceiling) {
+					_promote_kerb_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units, curr_ip.max_kerb_units);
+				}
+				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units,
+						is_ceiling ? curr_ip.link_climb_units : curr_ip.max_kerb_units);
+
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				_build_regions_monotone();
 				_merge_small_regions(16);
