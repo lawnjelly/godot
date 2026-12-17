@@ -263,6 +263,8 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 		}
 
 		const Baker::OpenCell &pcell = p_baker.open_cells[static_cast<u32>(cz) * grid_dim + static_cast<u32>(cx)];
+		bool found_landing = false;
+		i32 best_landing_y = INT32_MIN;
 		for (u32 j = 0; j < pcell.count; ++j) {
 			const Baker::OpenSpan &landing = p_baker.open_spans[pcell.index + j];
 			if (landing.eroded) {
@@ -278,17 +280,22 @@ void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_
 			if (has_solid_hit && highest_solid_y > static_cast<i64>(landing.y) + p_baker.int_params_floor.link_climb_units) {
 				continue;
 			}
+			if (!found_landing || landing.y > best_landing_y) {
+				found_landing = true;
+				best_landing_y = landing.y;
+			}
+		}
 
+		if (found_landing) {
 			Baker::DropProbe dp;
 			dp.edge_pos = edge_world_pos;
 			dp.out_dx = static_cast<i8>(step_dx);
 			dp.out_dz = static_cast<i8>(step_dz);
 			dp.land_pos = IPoint3(
 					p_tile_origin_x + (cx - static_cast<i32>(CORE_MIN)) * V + (V >> 1),
-					landing.y,
+					best_landing_y,
 					p_tile_origin_z + (cz - static_cast<i32>(CORE_MIN)) * V + (V >> 1));
 			r_probes.push_back(dp);
-			break;
 		}
 	}
 }
