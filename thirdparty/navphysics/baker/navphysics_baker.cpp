@@ -554,8 +554,8 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		}
 	}
 
-	// Stage 3: Iteratively prune unsupported dilated slots (1-voxel spikes, pinholes,
-	// and thin peninsulas). Keep a dilated slot only if it participates in at least one
+	// Stage 3 & 4: Iteratively prune unsupported dilated slots (1-voxel spikes, pinholes,
+	// and thin peninsulas) so a dilated slot is kept only if it belongs to at least one
 	// 2x2 block of alive compatible slots.
 	struct DilatedSlotRef {
 		u32 x = 0;
@@ -599,47 +599,52 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 
 	const u64 card_prune_dy = static_cast<u64>(link_climb_units);
 	const u64 diag_prune_dy = static_cast<u64>(link_climb_units) * 2;
-	constexpr int PRUNE_MAX_PASSES = 32;
 	Vector<u32> to_prune;
-	for (int pass = 0; pass < PRUNE_MAX_PASSES; ++pass) {
-		to_prune.clear();
-		for (u32 ri = 0; ri < dilated_refs.size(); ++ri) {
-			const DilatedSlotRef &ref = dilated_refs[ri];
-			if (!slot_alive[ref.slot_idx]) {
-				continue;
+
+	auto prune_unsupported = [&](int p_max_passes) {
+		for (int pass = 0; pass < p_max_passes; ++pass) {
+			to_prune.clear();
+			for (u32 ri = 0; ri < dilated_refs.size(); ++ri) {
+				const DilatedSlotRef &ref = dilated_refs[ri];
+				if (!slot_alive[ref.slot_idx]) {
+					continue;
+				}
+				const i32 cy = slots[ref.slot_idx].y;
+				const i32 x = static_cast<i32>(ref.x);
+				const i32 z = static_cast<i32>(ref.z);
+
+				const bool has_nx = has_compatible_neighbor(x - 1, z, cy, card_prune_dy);
+				const bool has_px = has_compatible_neighbor(x + 1, z, cy, card_prune_dy);
+				const bool has_nz = has_compatible_neighbor(x, z - 1, cy, card_prune_dy);
+				const bool has_pz = has_compatible_neighbor(x, z + 1, cy, card_prune_dy);
+
+				bool supported = false;
+				if (has_nx && has_nz && has_compatible_neighbor(x - 1, z - 1, cy, diag_prune_dy)) {
+					supported = true;
+				} else if (has_px && has_nz && has_compatible_neighbor(x + 1, z - 1, cy, diag_prune_dy)) {
+					supported = true;
+				} else if (has_nx && has_pz && has_compatible_neighbor(x - 1, z + 1, cy, diag_prune_dy)) {
+					supported = true;
+				} else if (has_px && has_pz && has_compatible_neighbor(x + 1, z + 1, cy, diag_prune_dy)) {
+					supported = true;
+				}
+
+				if (!supported) {
+					to_prune.push_back(ref.slot_idx);
+				}
 			}
-			const i32 cy = slots[ref.slot_idx].y;
-			const i32 x = static_cast<i32>(ref.x);
-			const i32 z = static_cast<i32>(ref.z);
 
-			const bool has_nx = has_compatible_neighbor(x - 1, z, cy, card_prune_dy);
-			const bool has_px = has_compatible_neighbor(x + 1, z, cy, card_prune_dy);
-			const bool has_nz = has_compatible_neighbor(x, z - 1, cy, card_prune_dy);
-			const bool has_pz = has_compatible_neighbor(x, z + 1, cy, card_prune_dy);
-
-			bool supported = false;
-			if (has_nx && has_nz && has_compatible_neighbor(x - 1, z - 1, cy, diag_prune_dy)) {
-				supported = true;
-			} else if (has_px && has_nz && has_compatible_neighbor(x + 1, z - 1, cy, diag_prune_dy)) {
-				supported = true;
-			} else if (has_nx && has_pz && has_compatible_neighbor(x - 1, z + 1, cy, diag_prune_dy)) {
-				supported = true;
-			} else if (has_px && has_pz && has_compatible_neighbor(x + 1, z + 1, cy, diag_prune_dy)) {
-				supported = true;
+			if (to_prune.is_empty()) {
+				break;
 			}
-
-			if (!supported) {
-				to_prune.push_back(ref.slot_idx);
+			for (u32 pi = 0; pi < to_prune.size(); ++pi) {
+				slot_alive[to_prune[pi]] = false;
 			}
 		}
+	};
 
-		if (to_prune.is_empty()) {
-			break;
-		}
-		for (u32 pi = 0; pi < to_prune.size(); ++pi) {
-			slot_alive[to_prune[pi]] = false;
-		}
-	}
+	// Pre-smoothing prune: strip leaks before they can pull valid heights during smoothing.
+	prune_unsupported(32);
 
 	// Smooth y across surviving dilated (dist > 0) slots so Voronoi seams on sloped roofs
 	// don't step by > link_climb_units or > max_y_deviation_units.
@@ -697,7 +702,11 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		}
 	}
 
-	// Write dilated walkable spans back into voxels and re-consolidate modified columns.
+	// Post-smoothing prune: drop any dilated slot whose clamped/smoothed height drifted
+	// out of link_climb_units compatibility with its 2x2 neighborhood.
+	prune_unsupported(32);
+
+	// Write surviving dilated walkable spans back into voxels and re-consolidate modified columns.
 	for (u32 cid = 0; cid < NUM_VOXELS; ++cid) {
 		bool added = false;
 		for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
