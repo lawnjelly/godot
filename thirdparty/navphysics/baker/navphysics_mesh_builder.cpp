@@ -180,29 +180,47 @@ void MeshBuilder::_point_segment_error_xz_y(const Baker::ContourVert &p, const B
 }
 
 void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
-		i32 max_error_units, i32 max_y_deviation_units, i32 max_edge_len_units) const {
+		i32 max_error_units, i32 max_y_deviation_units, i32 max_edge_len_units,
+		const Baker::DebugProbe *p_dbg) const {
 	const u32 n = contour.verts.size();
 	if (n <= 3) {
 		return;
 	}
-
+	
+	const bool dbg_active = (p_dbg != nullptr && p_dbg->in_tile);
+	
 	Vector<bool> keep;
+	Vector<u8> keep_reason;
 	keep.resize(n);
+	if (dbg_active) {
+		keep_reason.resize(n);
+	}
 	for (u32 i = 0; i < n; ++i) {
 		keep[i] = false;
+		if (dbg_active) {
+			keep_reason[i] = 0;
+		}
 	}
-
-	// 1. Always keep mandatory anchor vertices:
-	//    - Where neighbor_reg or edge_flags changes (portal / wall-to-ledge start/end)
-	//    - Non-collinear vertices sitting on the tile boundary (ensures seamless tile stitching)
+	
+	auto mark_keep = [&](u32 p_idx, u8 p_reason) {
+		keep[p_idx] = true;
+		if (dbg_active) {
+			keep_reason[p_idx] = p_reason;
+		}
+	};
+	
+		   // 1. Always keep mandatory anchor vertices:
+		   //    - Where neighbor_reg or edge_flags changes (portal / wall-to-ledge start/end)
+		   //    - Non-collinear vertices sitting on the tile boundary (ensures seamless tile stitching)
 	u32 anchor_count = 0;
 	for (u32 i = 0; i < n; ++i) {
 		const u32 prev = (i + n - 1) % n;
 		const Baker::ContourVert &v = contour.verts[i];
 		const Baker::ContourVert &v_prev = contour.verts[prev];
 		const Baker::ContourVert &v_next = contour.verts[(i + 1) % n];
-
-		const bool portal_change = (v.neighbor_reg != v_next.neighbor_reg) || (v.edge_flags != v_next.edge_flags);
+		
+		const bool reg_change = (v.neighbor_reg != v_next.neighbor_reg);
+		const bool flag_change = (v.edge_flags != v_next.edge_flags);
 		
 		const bool on_x0 = (v.x <= 0) && (v_prev.x <= 0) && (v_next.x <= 0);
 		const bool on_x1 = (v.x >= tile_w) && (v_prev.x >= tile_w) && (v_next.x >= tile_w);
@@ -210,13 +228,13 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 		const bool on_z1 = (v.z >= tile_w) && (v_prev.z >= tile_w) && (v_next.z >= tile_w);
 		const bool collinear_tile_edge = on_x0 || on_x1 || on_z0 || on_z1;
 		const bool on_tile_edge = (v.x <= 0 || v.x >= tile_w || v.z <= 0 || v.z >= tile_w) && !collinear_tile_edge;
-
-		if (portal_change || on_tile_edge) {
-			keep[i] = true;
+		
+		if (reg_change || flag_change || on_tile_edge) {
+			mark_keep(i, reg_change ? 1 : (flag_change ? 2 : 3));
 			anchor_count++;
 		}
 	}
-
+	
 	if (anchor_count < 2) {
 		u32 min_i = 0, max_i = 0;
 		for (u32 i = 1; i < n; ++i) {
@@ -229,11 +247,11 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 				max_i = i;
 			}
 		}
-		keep[min_i] = true;
-		keep[max_i] = true;
+		mark_keep(min_i, 4);
+		mark_keep(max_i, 4);
 	}
-
-	// 2. Iterative RDP subdivision between consecutive kept anchors.
+	
+		   // 2. Iterative RDP subdivision between consecutive kept anchors.
 	auto less_cv = [](const Baker::ContourVert &a, const Baker::ContourVert &b) -> bool {
 		if (a.x != b.x) {
 			return a.x < b.x;
@@ -243,12 +261,12 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 		}
 		return a.y < b.y;
 	};
-
+	
 	const u64 max_err = static_cast<u64>(MAX(1, max_error_units));
 	const u64 max_y = static_cast<u64>(MAX(1, max_y_deviation_units));
 	const u64 max_err_sq = max_err * max_err;
 	const u64 max_y_sq = max_y * max_y;
-
+	
 	bool added = true;
 	while (added) {
 		added = false;
@@ -257,23 +275,24 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 			++i;
 		}
 		const u32 first_anchor = i;
-
+		
 		u32 curr = first_anchor;
 		do {
 			u32 next = (curr + 1) % n;
 			while (!keep[next]) {
 				next = (next + 1) % n;
 			}
-
+			
 			const bool flip = !less_cv(contour.verts[curr], contour.verts[next]);
 			const Baker::ContourVert &seg_a = flip ? contour.verts[next] : contour.verts[curr];
 			const Baker::ContourVert &seg_b = flip ? contour.verts[curr] : contour.verts[next];
-
+			
 			bool any_exceeds = false;
 			u64 best_num = 0;
 			u64 best_den = 1;
 			u32 worst_idx = UINT32_MAX;
-
+			bool worst_is_y = false;
+			
 			for (u32 k = (curr + 1) % n; k != next; k = (k + 1) % n) {
 				bool k_exceeds = false;
 				u64 xz_q12 = 0;
@@ -283,35 +302,36 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 					continue;
 				}
 				any_exceeds = true;
-
+				
 				const u64 y_sq_q12 = y_q6 * y_q6;
 				const bool use_y = Math::mul_cmp_u128(
 										   Math::U128::from_u64(y_sq_q12), Math::U128::from_u64(max_err_sq),
 										   Math::U128::from_u64(xz_q12), Math::U128::from_u64(max_y_sq)) > 0;
 				const u64 k_num = use_y ? y_sq_q12 : xz_q12;
 				const u64 k_den = use_y ? max_y_sq : max_err_sq;
-
+				
 				const int cmp = (worst_idx == UINT32_MAX) ? 1 : Math::mul_cmp_u128(Math::U128::from_u64(k_num), Math::U128::from_u64(best_den), Math::U128::from_u64(best_num), Math::U128::from_u64(k_den));
 				if (cmp > 0 || (cmp == 0 && less_cv(contour.verts[k], contour.verts[worst_idx]))) {
 					best_num = k_num;
 					best_den = k_den;
 					worst_idx = k;
+					worst_is_y = use_y;
 				}
 			}
-
+			
 			if (any_exceeds && worst_idx != UINT32_MAX) {
-				keep[worst_idx] = true;
+				mark_keep(worst_idx, worst_is_y ? 6 : 5);
 				added = true;
 			}
-
+			
 			curr = next;
 		} while (curr != first_anchor);
 	}
-
-	// 2b. Optional: subdivide overly long outer wall edges to prevent long triangle fans to curves.
+	
+		   // 2b. Optional: subdivide overly long outer wall edges to prevent long triangle fans to curves.
 	if (max_edge_len_units > 0) {
 		const u64 max_edge_len_sq = static_cast<u64>(max_edge_len_units) * static_cast<u64>(max_edge_len_units);
-
+		
 		added = true;
 		while (added) {
 			added = false;
@@ -320,32 +340,32 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 				++i;
 			}
 			const u32 first_anchor = i;
-
+			
 			u32 curr = first_anchor;
 			do {
 				u32 next = (curr + 1) % n;
 				while (!keep[next]) {
 					next = (next + 1) % n;
 				}
-
+				
 				if (contour.verts[next].neighbor_reg == 0) {
 					const Baker::ContourVert &a = contour.verts[curr];
 					const Baker::ContourVert &b = contour.verts[next];
 					const bool on_tile_border =
 							(a.x <= 0 && b.x <= 0) || (a.x >= tile_w && b.x >= tile_w) ||
 							(a.z <= 0 && b.z <= 0) || (a.z >= tile_w && b.z >= tile_w);
-
+					
 					if (!on_tile_border) {
 						const i64 dx = static_cast<i64>(b.x) - a.x;
 						const i64 dz = static_cast<i64>(b.z) - a.z;
 						const u64 len_sq = static_cast<u64>(dx * dx) + static_cast<u64>(dz * dz);
-
+						
 						if (len_sq > max_edge_len_sq) {
 							const i64 sum_x = static_cast<i64>(a.x) + b.x;
 							const i64 sum_z = static_cast<i64>(a.z) + b.z;
 							u64 best_d_sq = UINT64_MAX;
 							u32 best_idx = UINT32_MAX;
-
+							
 							for (u32 k = (curr + 1) % n; k != next; k = (k + 1) % n) {
 								const i64 kx = 2 * static_cast<i64>(contour.verts[k].x) - sum_x;
 								const i64 kz = 2 * static_cast<i64>(contour.verts[k].z) - sum_z;
@@ -355,28 +375,28 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 									best_idx = k;
 								}
 							}
-
+							
 							if (best_idx != UINT32_MAX) {
-								keep[best_idx] = true;
+								mark_keep(best_idx, 7);
 								added = true;
 							}
 						}
 					}
 				}
-
+				
 				curr = next;
 			} while (curr != first_anchor);
 		}
 	}
-
-	// 3. Compact kept vertices in-place.
+	
+		   // 3. Compact kept vertices in-place.
 	Vector<Baker::ContourVert> simplified;
 	for (u32 i = 0; i < n; ++i) {
 		if (keep[i]) {
 			simplified.push_back(contour.verts[i]);
 		}
 	}
-
+	
 	if (simplified.size() < 3 && simplified.size() >= 2) {
 		u64 best_score = 0;
 		u32 best_idx = UINT32_MAX;
@@ -400,7 +420,7 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 			}
 		}
 		if (best_idx != UINT32_MAX) {
-			keep[best_idx] = true;
+			mark_keep(best_idx, 8);
 			simplified.clear();
 			for (u32 i = 0; i < n; ++i) {
 				if (keep[i]) {
@@ -409,7 +429,33 @@ void MeshBuilder::simplify_contour(Baker::RegionContour &contour, i32 tile_w,
 			}
 		}
 	}
-
+	
+	if (dbg_active) {
+		bool near = false;
+		for (u32 i = 0; i < n; ++i) {
+			if (p_dbg->is_near_local(contour.verts[i].x, contour.verts[i].z)) {
+				near = true;
+				break;
+			}
+		}
+		if (near) {
+			static const char *REASON_NAMES[9] = {
+				"none", "portal_reg", "portal_flag", "tile_edge",
+				"minmax_fb", "rdp_xz", "rdp_y", "max_edge_len", "min3_fb"
+			};
+			log(String("[DBG:simplify] reg=") + contour.region_id + " raw_verts=" + n + " kept=" + simplified.size());
+			for (u32 i = 0; i < n; ++i) {
+				if (!keep[i]) {
+					continue;
+				}
+				const Baker::ContourVert &cv = contour.verts[i];
+				log(String("  keep orig[") + i + "]=(" + (p_dbg->tile_origin_x + cv.x) + "," + cv.y + "," + (p_dbg->tile_origin_z + cv.z) +
+						") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags +
+						" reason=" + REASON_NAMES[keep_reason[i]]);
+			}
+		}
+	}
+	
 	if (simplified.size() >= 3) {
 		contour.verts = simplified;
 	}
@@ -946,6 +992,22 @@ void MeshBuilder::build_tile_polygons(const Baker *p_baker,
 		_flip_edges_delaunay(p_baker, region_id, c_pts, tris, max_y_deviation_units, link_climb_units);
 		_merge_tris_to_convex_polys(c_pts, tris, max_verts_per_poly, max_y_deviation_units, min_sin_sq_q30, local_polys);
 		
+		bool dbg_near = false;
+		if (p_baker && p_baker->dbg.in_tile) {
+			for (u32 k = 0; k < cverts.size(); ++k) {
+				if (p_baker->dbg.is_near_local(cverts[k].x, cverts[k].z)) {
+					dbg_near = true;
+					break;
+				}
+			}
+			if (dbg_near) {
+				log(String("[DBG:build_polys] reg=") + region_id +
+						" contour_verts=" + cverts.size() +
+						" tris=" + tris.size() +
+						" merged_polys=" + local_polys.size());
+			}
+		}
+		
 		for (u32 p = 0; p < local_polys.size(); ++p) {
 			const Vector<u32> &poly = local_polys[p];
 			if (poly.size() < 3) {
@@ -995,7 +1057,12 @@ void MeshBuilder::build_tile_polygons(const Baker *p_baker,
 				Baker::NavPoly nav_poly;
 				nav_poly.first_index = first_index;
 				nav_poly.num_indices = num_indices;
+				const u32 emitted_idx = out_mesh.polys.size();
 				out_mesh.polys.push_back(nav_poly);
+				
+				if (dbg_near) {
+					log(String("  emitted poly ") + emitted_idx + " (reg=" + region_id + ", verts=" + num_indices + ")");
+				}
 			} else {
 				out_mesh.poly_verts.resize(first_index);
 			}

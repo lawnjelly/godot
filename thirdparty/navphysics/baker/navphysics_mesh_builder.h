@@ -28,9 +28,11 @@ public:
 	};
 
 	using WeldMap = std::unordered_map<WeldKey, u32, WeldKeyHash>;
-
+	
+	
 	void simplify_contour(Baker::RegionContour &r_contour, i32 p_tile_w,
-			i32 p_max_error_units, i32 p_max_y_deviation_units, i32 p_max_edge_len_units) const;
+			i32 p_max_error_units, i32 p_max_y_deviation_units, i32 p_max_edge_len_units,
+			const Baker::DebugProbe *p_dbg = nullptr) const;	
 	
 	
 	void build_tile_polygons(const Baker *p_baker,

@@ -24,6 +24,7 @@ class Baker {
 	friend class DropLinks;
 	friend class JumpLinks;
 	friend class MeshBuilder;
+	friend struct DebugProbe;
 	
 	// Optionally override with #ifndef NP_TILE_CORE_VOXELS
 	static constexpr u32 TILE_CORE_VOXELS = 256;
@@ -175,8 +176,72 @@ public:
 		u16 region_id = 0;
 		Vector<ContourVert> verts;
 	};
+	
+	struct DebugProbe {
+		bool enabled = false;
+		IPoint3 center_q;
+		i32 radius_vox = 24;
+		i32 radius_units = 0;
+		
+		bool in_tile = false;
+		i32 tile_origin_x = 0;
+		i32 tile_origin_z = 0;
+		i32 local_x = 0;
+		i32 local_z = 0;
+		i32 voxel_x = -1;
+		i32 voxel_z = -1;
+		
+		void reset() {
+			enabled = false;
+			in_tile = false;
+		}
+		
+		void setup(const FPoint3 &p_world_pos, i32 p_radius_vox, const FPoint3 &p_raw_center, f64 p_q_scale, i32 p_voxel_size_units) {
+			enabled = true;
+			center_q.quantize_from(p_world_pos, p_raw_center, p_q_scale);
+			radius_vox = p_radius_vox;
+			radius_units = p_radius_vox * p_voxel_size_units;
+		}
+		
+		void begin_tile(const IRect2 &p_tile_rect, i32 p_core_min, i32 p_voxel_size_units) {
+			if (!enabled) {
+				in_tile = false;
+				return;
+			}
+			in_tile = center_q.x >= p_tile_rect.position.x - radius_units &&
+					center_q.x < p_tile_rect.position.x + p_tile_rect.size.x + radius_units &&
+					center_q.z >= p_tile_rect.position.y - radius_units &&
+					center_q.z < p_tile_rect.position.y + p_tile_rect.size.y + radius_units;
+			tile_origin_x = p_tile_rect.position.x;
+			tile_origin_z = p_tile_rect.position.y;
+			local_x = center_q.x - tile_origin_x;
+			local_z = center_q.z - tile_origin_z;
+			if (in_tile) {
+				const i64 fx = (local_x >= 0) ? (local_x / p_voxel_size_units) : ((local_x - p_voxel_size_units + 1) / p_voxel_size_units);
+				const i64 fz = (local_z >= 0) ? (local_z / p_voxel_size_units) : ((local_z - p_voxel_size_units + 1) / p_voxel_size_units);
+				voxel_x = p_core_min + static_cast<i32>(fx);
+				voxel_z = p_core_min + static_cast<i32>(fz);
+			} else {
+				voxel_x = -1;
+				voxel_z = -1;
+			}
+		}
+		
+		bool is_near_local(i32 p_lx, i32 p_lz) const {
+			return Math::uabs64(static_cast<i64>(p_lx) - local_x) <= static_cast<u64>(radius_units) &&
+					Math::uabs64(static_cast<i64>(p_lz) - local_z) <= static_cast<u64>(radius_units);
+		}
+		
+		void dump_voxels(const Baker &p_baker, const char *p_label, i32 p_tile_x, i32 p_tile_y) const;
+		void dump_open(const Baker &p_baker, const char *p_label, i32 p_max_vox_r = 4) const;
+		void dump_region_grid(const Baker &p_baker, const char *p_label) const;
+		void dump_contours(const Baker &p_baker, const char *p_label) const;
+		void dump_flagged_edges(const NavMeshData &p_mesh) const;
+	};
 
 private:
+	DebugProbe dbg;
+	
 	struct DropProbe {
 		IPoint3 edge_pos;
 		i8 out_dx = 0;

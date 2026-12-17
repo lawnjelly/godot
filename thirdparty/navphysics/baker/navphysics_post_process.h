@@ -41,7 +41,15 @@ class PostProcess {
 			Vector<Baker::NavPolyVert> &r_sub1, Vector<Baker::NavPolyVert> &r_sub2) const;
 	void _emit_poly(const Vector<Baker::NavPolyVert> &p_poly,
 			Vector<Baker::NavPolyVert> &r_out_verts, Vector<Baker::NavPoly> &r_out_polys) const;
-
+	
+	
+	void _dbg_dump(const Baker::NavMeshData &p_mesh, const char *p_stage, const Baker::DebugProbe *p_dbg) const {
+#ifdef NP_DEV_ENABLED
+		if (p_dbg != nullptr && p_dbg->enabled) {
+			debug_dump_near(p_mesh, p_stage, p_dbg->center_q.x, p_dbg->center_q.z, p_dbg->radius_units);
+		}
+#endif
+	}	
 public:
 	void mark_jump_edges(const Baker *p_baker,
 			Baker::NavMeshData &r_mesh,
@@ -97,32 +105,41 @@ public:
 			i32 p_min_edge_len, i32 p_min_altitude,
 			i32 p_fallback_y_dev, i32 p_min_collapse_len,
 			i32 p_tile_origin_x = 0, i32 p_tile_origin_z = 0,
-			i32 p_tile_width = 0, i32 p_offseam_y_eps = -1) const {
+			i32 p_tile_width = 0, i32 p_offseam_y_eps = -1,
+			const Baker::DebugProbe *p_dbg = nullptr) const {
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_bake_tiles", false, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
+		_dbg_dump(r_mesh, "pre_pp", p_dbg);
 		
 		remove_t_junctions(r_mesh, p_xz_eps, p_y_eps,
 				p_tile_origin_x, p_tile_origin_z, p_tile_width, p_offseam_y_eps);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_t_junctions", false, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
+		_dbg_dump(r_mesh, "after_t_junctions", p_dbg);
+		
 		enforce_strict_convexity(r_mesh, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_strict_convex", true, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
-
+		_dbg_dump(r_mesh, "after_strict_convex", p_dbg);
+		
 		cap_poly_vertices(r_mesh, p_max_verts_per_poly, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_cap_verts", true, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
-
+		_dbg_dump(r_mesh, "after_cap_verts", p_dbg);
+		
 		clean_small_polys(r_mesh, p_max_verts_per_poly, p_min_normal_len_sq, p_max_y_deviation,
 				p_min_sin_sq_q30, p_min_edge_len, p_min_altitude, p_fallback_y_dev, p_min_collapse_len);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_clean_small_polys", true, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
-	}
+		_dbg_dump(r_mesh, "post_pp", p_dbg);
+	}	
+	
+	
 };
 
 } // namespace NavPhysics
