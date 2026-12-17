@@ -115,7 +115,7 @@ bool DropLinks::_find_physical_ledge(const Baker &p_baker, u32 p_span_idx, u32 p
 }
 
 bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir, i32 p_min_jump_dy) {
-	constexpr u32 grid_dim = 192;
+	constexpr u32 grid_dim = Baker::WIDTH_VOXELS;
 	constexpr int CW_DX[4] = { -1, 0, 1, 0 };
 	constexpr int CW_DZ[4] = { 0, 1, 0, -1 };
 
@@ -174,8 +174,8 @@ bool DropLinks::is_jump_down_edge(const Baker &p_baker, u32 p_span_idx, u32 p_x,
 void DropLinks::collect_edge_probes(const Baker &p_baker, u32 p_span_idx, u32 p_x, u32 p_z, int p_cw_dir,
 		i32 p_tile_origin_x, i32 p_tile_origin_z, i32 p_min_jump_dy,
 		Vector<Baker::DropProbe> &r_probes) {
-	constexpr u32 grid_dim = 192;
-	constexpr u32 CORE_MIN = 32;
+	constexpr u32 grid_dim = Baker::WIDTH_VOXELS;
+	constexpr u32 CORE_MIN = Baker::CORE_MIN;
 	constexpr int CW_DX[4] = { -1, 0, 1, 0 };
 	constexpr int CW_DZ[4] = { 0, 1, 0, -1 };
 

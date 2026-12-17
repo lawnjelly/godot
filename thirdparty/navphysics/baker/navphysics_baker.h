@@ -24,11 +24,15 @@ class Baker {
 	friend class DropLinks;
 	friend class JumpLinks;
 	friend class MeshBuilder;
-
-	static constexpr u32 WIDTH_VOXELS = 192;
-	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
-	static constexpr u32 CORE_MIN = 32;
-	static constexpr u32 CORE_MAX = 160;
+	
+	// Optionally override with #ifndef NP_TILE_CORE_VOXELS
+	static constexpr u32 TILE_CORE_VOXELS = 256;
+	static constexpr u32 TILE_MARGIN_VOXELS = 32;
+	static constexpr u32 CORE_MIN = TILE_MARGIN_VOXELS;
+	static constexpr u32 CORE_MAX = TILE_MARGIN_VOXELS + TILE_CORE_VOXELS;
+	static constexpr u32 WIDTH_VOXELS = TILE_CORE_VOXELS + 2 * TILE_MARGIN_VOXELS;
+	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;	
+	
 	static constexpr i32 ERODE_UNIT = 1000;
 	static constexpr i32 ERODE_DIAG = 1414;
 
@@ -280,14 +284,18 @@ private:
 	};
 
 	class BitVoxels {
-		Line lines[NUM_VOXELS];
+		Vector<Line> lines;
 		u32 which_line(u32 p_x, u32 p_y) const {
 			NP_DEV_ASSERT(p_x < WIDTH_VOXELS);
 			NP_DEV_ASSERT(p_y < WIDTH_VOXELS);
 			return (p_y * WIDTH_VOXELS) + p_x;
 		}
-
+		
 	public:
+		BitVoxels() {
+			lines.resize(NUM_VOXELS);
+		}	
+
 		Line &get_line(u32 p_id) {
 			return lines[p_id];
 		}
@@ -320,9 +328,9 @@ private:
 	IntParameters int_params_ceiling;
 
 	struct Data {
-		i32 tile_width_units = 128;
-		i32 tile_margin_units = 32;
-		i32 tile_width_expanded_units = 192;
+		i32 tile_width_units = static_cast<i32>(TILE_CORE_VOXELS);
+		i32 tile_margin_units = static_cast<i32>(TILE_MARGIN_VOXELS);
+		i32 tile_width_expanded_units = static_cast<i32>(WIDTH_VOXELS);		
 		IPoint2 grid_origin_xz;
 
 		Vector<Tile> tiles;
@@ -345,10 +353,11 @@ private:
 		u32 height = 0; // tile_dims.y * 128
 		Vector<OpenCell> cells; // Reuses { index, count }
 		Vector<SolidSpan> spans;
-
+		
+		
 		void init(i32 p_tiles_x, i32 p_tiles_z) {
-			width = static_cast<u32>(p_tiles_x) * 128u;
-			height = static_cast<u32>(p_tiles_z) * 128u;
+			width = static_cast<u32>(p_tiles_x) * TILE_CORE_VOXELS;
+			height = static_cast<u32>(p_tiles_z) * TILE_CORE_VOXELS;		
 			cells.resize(width * height);
 			spans.clear();
 			for (u32 i = 0; i < cells.size(); ++i) {

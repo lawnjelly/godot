@@ -920,10 +920,6 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 		return;
 	}
 
-	const u32 grid_dim = 192;
-	constexpr u32 CORE_MIN = 32;
-	constexpr u32 CORE_MAX = 160;
-
 	bool merged_any = true;
 	while (merged_any) {
 		merged_any = false;
@@ -931,7 +927,7 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 		u16 max_reg = 0;
 		for (u32 z = CORE_MIN; z < CORE_MAX; ++z) {
 			for (u32 x = CORE_MIN; x < CORE_MAX; ++x) {
-				const OpenCell &cell = open_cells[z * grid_dim + x];
+				const OpenCell &cell = open_cells[z * WIDTH_VOXELS + x];
 				for (u32 i = 0; i < cell.count; ++i) {
 					const u16 r = open_spans[cell.index + i].region_id;
 					if (r > max_reg) {
@@ -951,7 +947,7 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 		}
 		for (u32 z = CORE_MIN; z < CORE_MAX; ++z) {
 			for (u32 x = CORE_MIN; x < CORE_MAX; ++x) {
-				const OpenCell &cell = open_cells[z * grid_dim + x];
+				const OpenCell &cell = open_cells[z * WIDTH_VOXELS + x];
 				for (u32 i = 0; i < cell.count; ++i) {
 					const u16 r = open_spans[cell.index + i].region_id;
 					if (r != 0) {
@@ -1033,7 +1029,7 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 		if (merged_any) {
 			for (u32 z = CORE_MIN; z < CORE_MAX; ++z) {
 				for (u32 x = CORE_MIN; x < CORE_MAX; ++x) {
-					const OpenCell &cell = open_cells[z * grid_dim + x];
+					const OpenCell &cell = open_cells[z * WIDTH_VOXELS + x];
 					for (u32 i = 0; i < cell.count; ++i) {
 						OpenSpan &s = open_spans[cell.index + i];
 						if (s.region_id != 0) {
@@ -1049,9 +1045,7 @@ void Baker::_merge_small_regions(u32 min_region_area) {
 void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_mark_jump_down,
 		i32 p_tile_origin_x, i32 p_tile_origin_z,
 		i32 p_min_jump_dy, Vector<DropProbe> *r_drop_probes) {
-	const u32 grid_dim = 192;
-	constexpr u32 CORE_MIN = 32;
-	constexpr u32 CORE_MAX = 160;
+	const u32 grid_dim = WIDTH_VOXELS;
 	const i32 V = int_params_floor.voxel_size_units;
 
 	// Clockwise mapping into OpenSpan::con indices: 0=(-X), 3=(+Z), 1=(+X), 2=(-Z)
@@ -1299,7 +1293,7 @@ void Baker::_erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units,
 	Vector<ErodeNode> queue;
 	u32 head = 0;
 
-	const u32 grid_dim = 192;
+	const u32 grid_dim = WIDTH_VOXELS;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
 	const bool erode_ledges = parameters.erode_ledges;
@@ -1398,9 +1392,8 @@ void Baker::_erode_walkable_area(i32 erode_radius_milli, i32 agent_height_units,
 }
 
 void Baker::_build_regions_monotone() {
-	const u32 grid_dim = 192;
-	constexpr u32 CORE_MIN = 32;
-	constexpr u32 CORE_MAX = 160;
+	const u32 grid_dim = WIDTH_VOXELS;
+	static_assert(WIDTH_VOXELS < 512, "Check next_region_id for overflow.");
 
 	u16 next_region_id = 1;
 
@@ -1491,7 +1484,7 @@ void Baker::_build_regions_monotone() {
 }
 
 void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, i32 max_kerb_units) {
-	const u32 grid_dim = 192;
+	const u32 grid_dim = WIDTH_VOXELS;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
 
@@ -1562,7 +1555,7 @@ void Baker::_link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, 
 }
 
 void Baker::_build_open_spans(i32 agent_height_units, bool is_ceiling) {
-	const u32 grid_dim = 192;
+	const u32 grid_dim = WIDTH_VOXELS;
 	open_cells.resize(grid_dim * grid_dim);
 	open_spans.clear();
 
@@ -2076,9 +2069,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 	}
 
 	// 4. Exact integer tile layout and binning.
-	data.tile_width_units = 128 * voxel_size_units;
-	data.tile_margin_units = 32 * voxel_size_units;
-	data.tile_width_expanded_units = 192 * voxel_size_units;
+	data.tile_width_units = static_cast<i32>(TILE_CORE_VOXELS) * voxel_size_units;
+	data.tile_margin_units = static_cast<i32>(TILE_MARGIN_VOXELS) * voxel_size_units;
+	data.tile_width_expanded_units = static_cast<i32>(WIDTH_VOXELS) * voxel_size_units;
+	
 	data.grid_origin_xz = IPoint2(q_min.x, q_min.z);
 
 	data.tile_dims.x = static_cast<i32>(((static_cast<i64>(q_max.x) - q_min.x) / data.tile_width_units) + 1);
@@ -2223,12 +2217,10 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			dbg_dump_voxels("raw_bake");
 
 			// Bake to the solid grid.
-			constexpr u32 CORE_MIN = 32;
-			constexpr u32 CORE_MAX = 160;
 			for (u32 lz = CORE_MIN; lz < CORE_MAX; ++lz) {
-				const u32 gz = static_cast<u32>(y) * 128u + (lz - CORE_MIN);
+				const u32 gz = static_cast<u32>(y) * TILE_CORE_VOXELS + (lz - CORE_MIN);
 				for (u32 lx = CORE_MIN; lx < CORE_MAX; ++lx) {
-					const u32 gx = static_cast<u32>(x) * 128u + (lx - CORE_MIN);
+					const u32 gx = static_cast<u32>(x) * TILE_CORE_VOXELS + (lx - CORE_MIN);
 					const Line &line = voxels.get_line(lz * WIDTH_VOXELS + lx);
 					if (line.spans.is_empty()) {
 						continue;
