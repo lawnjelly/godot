@@ -314,6 +314,10 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
 
+	const IntParameters &curr_ip = is_ceiling ? int_params_ceiling : int_params_floor;
+	const i64 raw_unwalk_tol = MIN(static_cast<i64>(curr_ip.wall_eps_units), static_cast<i64>(curr_ip.voxel_size_units) >> 1);
+	const i64 unwalk_tol = MAX(static_cast<i64>(merge_eps_units), MIN(raw_unwalk_tol, static_cast<i64>(link_climb_units)));
+
 	struct BoostSlot {
 		i32 y = 0;
 		i32 dist = 0;
@@ -460,7 +464,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 		i64 lowest_above = INT64_MAX;
 		i32 min_safe_y = INT32_MIN;
 		const i64 body_min_walk = static_cast<i64>(sy) + link_climb_units;
-		const i64 body_min_unwalk = static_cast<i64>(sy) + merge_eps_units;
+		const i64 body_min_unwalk = static_cast<i64>(sy) + unwalk_tol;
 		const i64 body_max = static_cast<i64>(sy) + agent_height_units;
 
 		for (u32 k = 0; k < nl.spans.size(); ++k) {
@@ -488,7 +492,8 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			return;
 		}
 
-		const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - sy);
+		const i64 effective_floor = MAX(static_cast<i64>(sy), static_cast<i64>(min_safe_y));
+		const i64 clearance = (lowest_above == INT64_MAX) ? INT64_MAX : (lowest_above - effective_floor);
 		if (clearance < agent_height_units) {
 			return;
 		}
@@ -523,27 +528,120 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			continue;
 		}
 
+		bool card_pass[4] = { false, false, false, false };
 		for (int dir = 0; dir < 4; ++dir) {
 			const i32 nx = static_cast<i32>(curr.x) + dx[dir];
 			const i32 nz = static_cast<i32>(curr.z) + dz[dir];
-			bool passable = false;
-			try_boost_cell(nx, nz, sy, ndist, passable);
-			if (!passable) {
-				continue;
-			}
+			try_boost_cell(nx, nz, sy, ndist, card_pass[dir]);
+		}
 
-			const i32 ddist = curr.dist + ERODE_DIAG;
-			if (ddist <= boost_radius_milli) {
-				const int perp_a = (dir < 2) ? 2 : 0;
-				const int perp_b = (dir < 2) ? 3 : 1;
-				bool dummy_pass = false;
-				try_boost_cell(nx + dx[perp_a], nz + dz[perp_a], sy, ddist, dummy_pass);
-				try_boost_cell(nx + dx[perp_b], nz + dz[perp_b], sy, ddist, dummy_pass);
+		const i32 ddist = curr.dist + ERODE_DIAG;
+		if (ddist <= boost_radius_milli) {
+			for (int ix = 0; ix < 2; ++ix) {
+				if (!card_pass[ix]) {
+					continue;
+				}
+				for (int iz = 2; iz < 4; ++iz) {
+					if (!card_pass[iz]) {
+						continue;
+					}
+					bool dummy_pass = false;
+					try_boost_cell(static_cast<i32>(curr.x) + dx[ix] + dx[iz],
+							static_cast<i32>(curr.z) + dz[ix] + dz[iz],
+							sy, ddist, dummy_pass);
+				}
 			}
 		}
 	}
 
-	// Smooth y across dilated (dist > 0) slots so Voronoi seams on sloped roofs
+	// Stage 3: Iteratively prune unsupported dilated slots (1-voxel spikes, pinholes,
+	// and thin peninsulas). Keep a dilated slot only if it participates in at least one
+	// 2x2 block of alive compatible slots.
+	struct DilatedSlotRef {
+		u32 x = 0;
+		u32 z = 0;
+		u32 slot_idx = 0;
+	};
+
+	Vector<DilatedSlotRef> dilated_refs;
+	Vector<bool> slot_alive;
+	slot_alive.resize(slots.size());
+	for (u32 si = 0; si < slots.size(); ++si) {
+		slot_alive[si] = true;
+	}
+	for (u32 z = 0; z < grid_dim; ++z) {
+		for (u32 x = 0; x < grid_dim; ++x) {
+			const u32 cid = z * grid_dim + x;
+			for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
+				if (slots[si].dist > 0) {
+					dilated_refs.push_back({ x, z, static_cast<u32>(si) });
+				}
+			}
+		}
+	}
+
+	auto has_compatible_neighbor = [&](i32 nx, i32 nz, i32 ref_y, u64 max_dy) -> bool {
+		if (nx < 0 || nx >= static_cast<i32>(grid_dim) ||
+				nz < 0 || nz >= static_cast<i32>(grid_dim)) {
+			return false;
+		}
+		const u32 n_cid = static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx);
+		for (i32 nsi = cell_head[n_cid]; nsi != -1; nsi = slots[nsi].next) {
+			if (!slot_alive[nsi]) {
+				continue;
+			}
+			if (Math::uabs64(static_cast<i64>(slots[nsi].y) - ref_y) <= max_dy) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const u64 card_prune_dy = static_cast<u64>(link_climb_units);
+	const u64 diag_prune_dy = static_cast<u64>(link_climb_units) * 2;
+	constexpr int PRUNE_MAX_PASSES = 32;
+	Vector<u32> to_prune;
+	for (int pass = 0; pass < PRUNE_MAX_PASSES; ++pass) {
+		to_prune.clear();
+		for (u32 ri = 0; ri < dilated_refs.size(); ++ri) {
+			const DilatedSlotRef &ref = dilated_refs[ri];
+			if (!slot_alive[ref.slot_idx]) {
+				continue;
+			}
+			const i32 cy = slots[ref.slot_idx].y;
+			const i32 x = static_cast<i32>(ref.x);
+			const i32 z = static_cast<i32>(ref.z);
+
+			const bool has_nx = has_compatible_neighbor(x - 1, z, cy, card_prune_dy);
+			const bool has_px = has_compatible_neighbor(x + 1, z, cy, card_prune_dy);
+			const bool has_nz = has_compatible_neighbor(x, z - 1, cy, card_prune_dy);
+			const bool has_pz = has_compatible_neighbor(x, z + 1, cy, card_prune_dy);
+
+			bool supported = false;
+			if (has_nx && has_nz && has_compatible_neighbor(x - 1, z - 1, cy, diag_prune_dy)) {
+				supported = true;
+			} else if (has_px && has_nz && has_compatible_neighbor(x + 1, z - 1, cy, diag_prune_dy)) {
+				supported = true;
+			} else if (has_nx && has_pz && has_compatible_neighbor(x - 1, z + 1, cy, diag_prune_dy)) {
+				supported = true;
+			} else if (has_px && has_pz && has_compatible_neighbor(x + 1, z + 1, cy, diag_prune_dy)) {
+				supported = true;
+			}
+
+			if (!supported) {
+				to_prune.push_back(ref.slot_idx);
+			}
+		}
+
+		if (to_prune.is_empty()) {
+			break;
+		}
+		for (u32 pi = 0; pi < to_prune.size(); ++pi) {
+			slot_alive[to_prune[pi]] = false;
+		}
+	}
+
+	// Smooth y across surviving dilated (dist > 0) slots so Voronoi seams on sloped roofs
 	// don't step by > link_climb_units or > max_y_deviation_units.
 	const u64 smooth_max_dy = static_cast<u64>(link_climb_units) * 2;
 	Vector<i32> next_y;
@@ -558,7 +656,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			for (u32 x = 0; x < grid_dim; ++x) {
 				const u32 cid = z * grid_dim + x;
 				for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
-					if (slots[si].dist == 0) {
+					if (slots[si].dist == 0 || !slot_alive[si]) {
 						continue;
 					}
 					const i32 cy = slots[si].y;
@@ -574,6 +672,9 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 						}
 						const u32 n_cid = static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx);
 						for (i32 nsi = cell_head[n_cid]; nsi != -1; nsi = slots[nsi].next) {
+							if (!slot_alive[nsi]) {
+								continue;
+							}
 							if (Math::uabs64(static_cast<i64>(slots[nsi].y) - cy) <= smooth_max_dy) {
 								const i64 w = (slots[nsi].dist == 0) ? 2 : 1;
 								sum_y += static_cast<i64>(slots[nsi].y) * w;
@@ -590,7 +691,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 			}
 		}
 		for (u32 si = 0; si < slots.size(); ++si) {
-			if (slots[si].dist > 0) {
+			if (slots[si].dist > 0 && slot_alive[si]) {
 				slots[si].y = next_y[si];
 			}
 		}
@@ -600,7 +701,7 @@ void Baker::_dilate_ledge_voxels(i32 boost_radius_milli, i32 agent_height_units,
 	for (u32 cid = 0; cid < NUM_VOXELS; ++cid) {
 		bool added = false;
 		for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
-			if (slots[si].dist == 0) {
+			if (slots[si].dist == 0 || !slot_alive[si]) {
 				continue;
 			}
 			LSpan s;
