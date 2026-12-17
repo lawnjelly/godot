@@ -2216,12 +2216,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		const bool is_ceiling = (n == 1);
 		const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
 		const IntParameters &curr_ip = is_ceiling ? int_params_ceiling : int_params_floor;
-
-		const freal post_y_eps_f = MIN(
-				curr_parameters.agent_height * static_cast<freal>(0.5),
-				MAX(curr_parameters.max_y_deviation, curr_parameters.max_climb) + static_cast<freal>(0.05));
-		const i32 post_y_eps = to_units_pos(post_y_eps_f, 1);
-
+		
+		const i32 post_y_eps = curr_ip.max_y_deviation_units + curr_ip.merge_eps_units;
+		
 		NavMeshData &mesh = is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh;
 		PostProcess pp;
 
@@ -2246,7 +2243,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_edge_len,
 				post_min_altitude,
 				post_fallback_y_dev,
-				post_min_collapse_len);
+				post_min_collapse_len,
+				data.grid_origin_xz.x,
+				data.grid_origin_xz.y,
+				data.tile_width_units,
+				curr_ip.merge_eps_units);
 
 #ifdef NP_DEV_ENABLED
 		if (!is_ceiling && DBG_SEAM) {

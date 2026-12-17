@@ -60,8 +60,11 @@ public:
 			i32 p_min_altitude = 1,
 			i32 p_fallback_y_dev = 1,
 			i32 p_min_collapse_len = 1) const;
-
-	void remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps = 1, i32 p_y_eps = 1) const;
+	
+	void remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps = 1, i32 p_y_eps = 1,
+			i32 p_tile_origin_x = 0, i32 p_tile_origin_z = 0,
+			i32 p_tile_width = 0, i32 p_offseam_y_eps = -1) const;	
+	
 	void enforce_strict_convexity(Baker::NavMeshData &r_mesh, u32 p_min_sin_sq_q30 = 1074U,
 			i32 p_min_edge_len = 1, i32 p_min_altitude = 1) const;
 	void clean_small_polys(Baker::NavMeshData &r_mesh,
@@ -85,22 +88,25 @@ public:
 	void debug_dump_near(const Baker::NavMeshData &p_mesh, const char *p_stage,
 			i32 p_cx, i32 p_cz, i32 p_radius) const;
 #endif
-
+	
+	
 	void process(Baker::NavMeshData &r_mesh, u32 p_max_verts_per_poly,
 			i32 p_xz_eps, i32 p_y_eps,
 			u32 p_min_sin_sq_q30, i32 p_max_y_deviation,
 			const Math::U128 &p_min_normal_len_sq,
 			i32 p_min_edge_len, i32 p_min_altitude,
-			i32 p_fallback_y_dev, i32 p_min_collapse_len) const {
+			i32 p_fallback_y_dev, i32 p_min_collapse_len,
+			i32 p_tile_origin_x = 0, i32 p_tile_origin_z = 0,
+			i32 p_tile_width = 0, i32 p_offseam_y_eps = -1) const {
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_bake_tiles", false, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
-
-		remove_t_junctions(r_mesh, p_xz_eps, p_y_eps);
+		
+		remove_t_junctions(r_mesh, p_xz_eps, p_y_eps,
+				p_tile_origin_x, p_tile_origin_z, p_tile_width, p_offseam_y_eps);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_t_junctions", false, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);
 #endif
-
 		enforce_strict_convexity(r_mesh, p_min_sin_sq_q30, p_min_edge_len, p_min_altitude);
 #ifdef NP_DEV_ENABLED
 		validate_mesh(r_mesh, "after_strict_convex", true, p_min_edge_len, p_min_altitude, p_min_sin_sq_q30);

@@ -865,30 +865,30 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
-	
+
 	const u64 min_edge_sq = static_cast<u64>(MAX(1, p_min_edge_len)) * static_cast<u64>(MAX(1, p_min_edge_len));
 	const u64 min_alt_sq = static_cast<u64>(MAX(1, p_min_altitude)) * static_cast<u64>(MAX(1, p_min_altitude));
-	
+
 	auto needs_cleanup = [&](const Vector<Baker::NavPolyVert> &poly) -> bool {
 		PolyGeom::MetricsXZ m;
 		_calc_poly_metrics_xz(poly, r_mesh.vertices, m);
 		return !PolyGeom::check_metrics_quality(m, true, min_edge_sq, min_alt_sq, false, p_min_sin_sq_q30, p_min_normal_len_sq);
 	};
-	
+
 	Vector<Vector<Baker::NavPolyVert>> polys;
 	_unpack_polys(r_mesh, polys);
-	
+
 	const i32 pass1_y = MAX(1, p_max_y_deviation);
 	const i32 pass2_y = MAX(pass1_y * 2, p_fallback_y_dev);
 	const i32 pass_y_devs[2] = { pass1_y, pass2_y };
 	const u32 num_passes = (pass2_y > pass1_y) ? 2 : 1;
-	
+
 	const u64 max_collapse_len = static_cast<u64>(MAX(MAX(1, p_min_edge_len) * 5, MAX(1, p_min_collapse_len)));
 	const u64 max_collapse_len_sq = max_collapse_len * max_collapse_len;
-	
+
 	Vector<Vector<u32>> vert_polys;
 	vert_polys.resize(r_mesh.vertices.size());
-	
+
 	auto add_vert_poly = [&](u32 p_vert, u32 p_poly) {
 		Vector<u32> &vp = vert_polys[p_vert];
 		for (u32 k = 0; k < vp.size(); ++k) {
@@ -898,14 +898,14 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 		}
 		vp.push_back(p_poly);
 	};
-	
+
 	for (u32 pass = 0; pass < num_passes; ++pass) {
 		const u64 curr_y_dev = static_cast<u64>(pass_y_devs[pass]);
 		bool changed = true;
-		
+
 		while (changed) {
 			changed = false;
-			
+
 			for (u32 v = 0; v < vert_polys.size(); ++v) {
 				vert_polys[v].clear();
 			}
@@ -914,24 +914,24 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					add_vert_poly(polys[p][k].vert, p);
 				}
 			}
-			
+
 			for (u32 i = 0; i < polys.size(); ++i) {
 				if (polys[i].size() < 3 || !needs_cleanup(polys[i])) {
 					continue;
 				}
 				const Vector<Baker::NavPolyVert> &pa = polys[i];
-				
-					   // 1. Direct convex merge into an adjacent neighbor (0 gaps).
+
+				// 1. Direct convex merge into an adjacent neighbor (0 gaps).
 				bool found_merge = false;
 				u64 best_len_sq = 0;
 				u32 best_j = UINT32_MAX;
 				u32 best_ea = 0, best_eb = 0;
-				
+
 				for (u32 ea = 0; ea < pa.size(); ++ea) {
 					const u32 u = pa[ea].vert;
 					const u32 v = pa[(ea + 1) % pa.size()].vert;
 					const Vector<u32> &cands = vert_polys[u];
-					
+
 					for (u32 ci = 0; ci < cands.size(); ++ci) {
 						const u32 j = cands[ci];
 						if (j == i || polys[j].size() < 3) {
@@ -941,7 +941,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						if (pa.size() + pb.size() - 2 > p_max_verts_per_poly) {
 							continue;
 						}
-						
+
 						for (u32 eb = 0; eb < pb.size(); ++eb) {
 							if (pb[eb].vert == v && pb[(eb + 1) % pb.size()].vert == u) {
 								const u64 len_sq = IPoint3::dist_sq_xz(r_mesh.vertices[u], r_mesh.vertices[v]);
@@ -966,7 +966,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						}
 					}
 				}
-				
+
 				if (found_merge && best_j != UINT32_MAX) {
 					const Vector<Baker::NavPolyVert> &pb = polys[best_j];
 					Vector<Baker::NavPolyVert> merged;
@@ -984,12 +984,12 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					changed = true;
 					continue;
 				}
-				
-					   // 2. 2-to-2 Edge Flip with an adjacent triangle (0 gaps; fixes obtuse slivers).
+
+				// 2. 2-to-2 Edge Flip with an adjacent triangle (0 gaps; fixes obtuse slivers).
 				if (pa.size() == 3) {
 					bool flipped = false;
 					const u32 pa_bad = needs_cleanup(pa) ? 1u : 0u;
-					
+
 					for (u32 ea = 0; ea < 3 && !flipped; ++ea) {
 						const u32 u = pa[ea].vert;
 						const u32 v = pa[(ea + 1) % 3].vert;
@@ -997,7 +997,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						const u8 flag_au = pa[(ea + 2) % 3].edge_flags;
 						const u8 flag_va = pa[(ea + 1) % 3].edge_flags;
 						const Vector<u32> &cands = vert_polys[u];
-						
+
 						for (u32 ci = 0; ci < cands.size(); ++ci) {
 							const u32 j = cands[ci];
 							if (j == i || polys[j].size() != 3) {
@@ -1014,24 +1014,24 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 								}
 								const u8 flag_dv = pb[(eb + 2) % 3].edge_flags;
 								const u8 flag_ud = pb[(eb + 1) % 3].edge_flags;
-								
+
 								Vector<Baker::NavPolyVert> new_a, new_b;
 								new_a.push_back({ a, flag_au });
 								new_a.push_back({ u, flag_ud });
 								new_a.push_back({ d, Baker::EDGE_NONE });
-								
+
 								new_b.push_back({ d, flag_dv });
 								new_b.push_back({ v, flag_va });
 								new_b.push_back({ a, Baker::EDGE_NONE });
-								
+
 								const u32 quad_idx[4] = { a, u, d, v };
 								if (!PolyGeom::is_poly_coplanar_y(r_mesh.vertices.ptr(), quad_idx, 4, curr_y_dev) ||
 										!_is_poly_valid_strict(new_a, r_mesh.vertices, curr_y_dev, min_edge_sq, min_alt_sq, p_min_sin_sq_q30) ||
 										!_is_poly_valid_strict(new_b, r_mesh.vertices, curr_y_dev, min_edge_sq, min_alt_sq, p_min_sin_sq_q30)) {
 									continue;
 								}
-								
-									   // Prevent ping-ponging: require strictly fewer bad polys, or strict quality improvement.
+
+								// Prevent ping-ponging: require strictly fewer bad polys, or strict quality improvement.
 								const u32 old_bad = pa_bad + (needs_cleanup(pb) ? 1u : 0u);
 								const u32 new_bad = (needs_cleanup(new_a) ? 1u : 0u) + (needs_cleanup(new_b) ? 1u : 0u);
 								if (new_bad > old_bad) {
@@ -1043,7 +1043,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 									_calc_poly_metrics_xz(pb, r_mesh.vertices, mb_old);
 									_calc_poly_metrics_xz(new_a, r_mesh.vertices, ma_new);
 									_calc_poly_metrics_xz(new_b, r_mesh.vertices, mb_new);
-									
+
 									const PolyGeom::MetricsXZ &w_old = (Math::compare_sin_turn(
 																				ma_old.min_sin_cross, ma_old.min_sin_len1_sq, ma_old.min_sin_len2_sq,
 																				mb_old.min_sin_cross, mb_old.min_sin_len1_sq, mb_old.min_sin_len2_sq) <= 0)
@@ -1054,7 +1054,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 																				mb_new.min_sin_cross, mb_new.min_sin_len1_sq, mb_new.min_sin_len2_sq) <= 0)
 											? ma_new
 											: mb_new;
-									
+
 									const int sin_cmp = Math::compare_sin_turn(
 											w_new.min_sin_cross, w_new.min_sin_len1_sq, w_new.min_sin_len2_sq,
 											w_old.min_sin_cross, w_old.min_sin_len1_sq, w_old.min_sin_len2_sq);
@@ -1069,7 +1069,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 										}
 									}
 								}
-								
+
 								polys[i] = new_a;
 								polys[j] = new_b;
 								add_vert_poly(d, i);
@@ -1087,8 +1087,8 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 						continue;
 					}
 				}
-				
-					   // 3. Constrained Short-Edge Collapse (0 gaps; fixes T-junction / split slivers).
+
+				// 3. Constrained Short-Edge Collapse (0 gaps; fixes T-junction / split slivers).
 				bool collapsed = false;
 				for (u32 ea = 0; ea < pa.size() && !collapsed; ++ea) {
 					const u32 u = pa[ea].vert;
@@ -1101,17 +1101,17 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					if (Math::uabs64(static_cast<i64>(pv.y) - pu.y) > curr_y_dev) {
 						continue;
 					}
-					
+
 					const u32 dirs[2][2] = { { v, u }, { u, v } };
 					for (u32 dir = 0; dir < 2 && !collapsed; ++dir) {
 						const u32 v_drop = dirs[dir][0];
 						const u32 v_keep = dirs[dir][1];
-						
+
 						bool ok = true;
 						Vector<u32> affected_indices;
 						Vector<Vector<Baker::NavPolyVert>> affected_sims;
 						const Vector<u32> &drop_cands = vert_polys[v_drop];
-						
+
 						for (u32 ci = 0; ci < drop_cands.size(); ++ci) {
 							const u32 p_idx = drop_cands[ci];
 							if (polys[p_idx].size() < 3) {
@@ -1128,7 +1128,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 							if (!has_drop) {
 								continue;
 							}
-							
+
 							Vector<Baker::NavPolyVert> sim;
 							for (u32 k = 0; k < orig.size(); ++k) {
 								Baker::NavPolyVert pvert = orig[k];
@@ -1144,7 +1144,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 							if (sim.size() > 1 && sim[sim.size() - 1].vert == sim[0].vert) {
 								sim.remove(sim.size() - 1);
 							}
-							
+
 							if (sim.size() >= 3) {
 								const bool orig_valid = _is_poly_valid_strict(orig, r_mesh.vertices, curr_y_dev,
 										min_edge_sq, min_alt_sq, p_min_sin_sq_q30);
@@ -1167,11 +1167,11 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 									}
 								}
 							}
-							
+
 							affected_indices.push_back(p_idx);
 							affected_sims.push_back(sim);
 						}
-						
+
 						if (ok && !affected_indices.is_empty()) {
 							for (u32 ai = 0; ai < affected_indices.size(); ++ai) {
 								const u32 p_idx = affected_indices[ai];
@@ -1188,7 +1188,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 					}
 				}
 			}
-			
+
 			if (changed) {
 				u32 write_p = 0;
 				for (u32 p = 0; p < polys.size(); ++p) {
@@ -1203,7 +1203,7 @@ void PostProcess::clean_small_polys(Baker::NavMeshData &r_mesh, u32 p_max_verts_
 			}
 		}
 	}
-	
+
 	_pack_polys(polys, r_mesh);
 }
 
@@ -1357,7 +1357,8 @@ void PostProcess::enforce_strict_convexity(Baker::NavMeshData &r_mesh, u32 p_min
 	r_mesh.polys = new_polys;
 }
 
-void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i32 p_y_eps) const {
+void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i32 p_y_eps,
+		i32 p_tile_origin_x, i32 p_tile_origin_z, i32 p_tile_width, i32 p_offseam_y_eps) const {
 	if (r_mesh.polys.is_empty() || r_mesh.vertices.is_empty()) {
 		return;
 	}
@@ -1407,11 +1408,27 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i
 
 	open_verts.sort();
 
-	const u64 xz_eps = static_cast<u64>(MAX(0, p_xz_eps));
-	const u64 xz_eps_sq = xz_eps * xz_eps;
-	const u64 y_eps = static_cast<u64>(MAX(0, p_y_eps));
 	Vector<SplitVert> splits;
 	Vector<Baker::NavPolyVert> new_poly_verts;
+
+	const u64 xz_eps = static_cast<u64>(MAX(0, p_xz_eps));
+	const u64 xz_eps_sq = xz_eps * xz_eps;
+	const u64 seam_y_eps = static_cast<u64>(MAX(0, p_y_eps));
+	const u64 offseam_y_eps = (p_tile_width > 0 && p_offseam_y_eps >= 0)
+			? static_cast<u64>(p_offseam_y_eps)
+			: seam_y_eps;
+
+	auto is_on_seam = [&](i32 p_coord, i32 p_origin) -> bool {
+		if (p_tile_width <= 0) {
+			return false;
+		}
+		const i64 rel = static_cast<i64>(p_coord) - static_cast<i64>(p_origin);
+		i64 rem = rel % static_cast<i64>(p_tile_width);
+		if (rem < 0) {
+			rem += static_cast<i64>(p_tile_width);
+		}
+		return rem <= static_cast<i64>(xz_eps) || rem >= static_cast<i64>(p_tile_width) - static_cast<i64>(xz_eps);
+	};
 
 	// 3. Rebuild flat poly_verts buffer while inserting collinear T-junction vertices.
 	for (u32 p = 0; p < r_mesh.polys.size(); ++p) {
@@ -1435,6 +1452,14 @@ void PostProcess::remove_t_junctions(Baker::NavMeshData &r_mesh, i32 p_xz_eps, i
 
 			const IPoint3 &A = r_mesh.vertices[u];
 			const IPoint3 &B = r_mesh.vertices[v];
+
+			///
+			const bool edge_on_seam = (p_tile_width > 0) &&
+					((Math::uabs64(static_cast<i64>(B.x) - A.x) <= xz_eps && is_on_seam(A.x, p_tile_origin_x) && is_on_seam(B.x, p_tile_origin_x)) ||
+							(Math::uabs64(static_cast<i64>(B.z) - A.z) <= xz_eps && is_on_seam(A.z, p_tile_origin_z) && is_on_seam(B.z, p_tile_origin_z)));
+			const u64 y_eps = edge_on_seam ? seam_y_eps : offseam_y_eps;
+			///
+
 			const i64 dx = static_cast<i64>(B.x) - A.x;
 			const i64 dy = static_cast<i64>(B.y) - A.y;
 			const i64 dz = static_cast<i64>(B.z) - A.z;
