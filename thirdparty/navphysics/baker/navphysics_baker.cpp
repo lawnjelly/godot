@@ -467,32 +467,6 @@ void Baker::_dilate_ledge_open_spans(const IntParameters &p_ip, bool p_is_ceilin
 			}
 		}
 
-#if 0
-		i32 match_si = -1;
-		for (i32 si = cell_head[n_cid]; si != -1; si = slots[si].next) {
-			const u64 dy = Math::uabs64(static_cast<i64>(slots[si].y) - sy);
-			if (dy <= static_cast<u64>(link_climb_units)) {
-				match_si = si;
-				break;
-			}
-		}
-		if (match_si != -1) {
-			r_passable = true;
-			if (slots[match_si].dist == 0 || ndist >= slots[match_si].dist) {
-				return;
-			}
-		} else if (!p_is_ceiling) {
-			// Do not duplicate promoted kerb caps at the same height.
-			const OpenCell &nc = open_cells[n_cid];
-			for (u32 oi = 0; oi < nc.count; ++oi) {
-				const OpenSpan &nos = open_spans[nc.index + oi];
-				if (nos.is_kerb && Math::uabs64(static_cast<i64>(nos.y) - sy) <= static_cast<u64>(p_ip.max_kerb_units)) {
-					return;
-				}
-			}
-		}
-#endif
-
 		const Line &nl = voxels.get_line(n_cid);
 		bool blocked = false;
 		i64 lowest_above = INT64_MAX;
@@ -592,6 +566,165 @@ void Baker::_dilate_ledge_open_spans(const IntParameters &p_ip, bool p_is_ceilin
 	}
 
 	// 3. Prune unsupported spikes/peninsulas, smooth dilated heights, and re-prune.
+	struct DilatedSlotRef {
+		u32 x = 0;
+		u32 z = 0;
+		u32 slot_idx = 0;
+	};
+	
+	Vector<DilatedSlotRef> dilated_refs;
+	Vector<bool> slot_alive;
+	slot_alive.resize(slots.size());
+	for (u32 si = 0; si < slots.size(); ++si) {
+		slot_alive[si] = true;
+	}
+	for (u32 z = 0; z < grid_dim; ++z) {
+		for (u32 x = 0; x < grid_dim; ++x) {
+			const u32 cid = z * grid_dim + x;
+			for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
+				if (slots[si].dist > 0) {
+					dilated_refs.push_back({ x, z, static_cast<u32>(si) });
+				}
+			}
+		}
+	}
+	
+	if (dilated_refs.is_empty()) {
+		return;
+	}
+	
+	auto has_compatible_neighbor = [&](i32 nx, i32 nz, i32 ref_y, u64 max_dy) -> bool {
+		if (nx < 0 || nx >= static_cast<i32>(grid_dim) ||
+				nz < 0 || nz >= static_cast<i32>(grid_dim)) {
+			return false;
+		}
+		const u32 n_cid = static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx);
+		for (i32 nsi = cell_head[n_cid]; nsi != -1; nsi = slots[nsi].next) {
+			if (!slot_alive[nsi]) {
+				continue;
+			}
+			if (Math::uabs64(static_cast<i64>(slots[nsi].y) - ref_y) <= max_dy) {
+				return true;
+			}
+		}
+		return false;
+	};
+	
+	/////	
+	const u64 smooth_max_dy = p_is_ceiling
+			? static_cast<u64>(link_climb_units)
+			: MAX(static_cast<u64>(link_climb_units),
+					  MIN(static_cast<u64>(link_climb_units) * 2, static_cast<u64>(p_ip.max_kerb_units)));
+	Vector<u32> to_prune;
+
+	auto prune_unsupported = [&](int p_max_passes, u64 p_card_dy, u64 p_diag_dy) {
+		for (int pass = 0; pass < p_max_passes; ++pass) {
+			to_prune.clear();
+			for (u32 ri = 0; ri < dilated_refs.size(); ++ri) {
+				const DilatedSlotRef &ref = dilated_refs[ri];
+				if (!slot_alive[ref.slot_idx]) {
+					continue;
+				}
+				const i32 cy = slots[ref.slot_idx].y;
+				const i32 x = static_cast<i32>(ref.x);
+				const i32 z = static_cast<i32>(ref.z);
+
+				const bool has_nx = has_compatible_neighbor(x - 1, z, cy, p_card_dy);
+				const bool has_px = has_compatible_neighbor(x + 1, z, cy, p_card_dy);
+				const bool has_nz = has_compatible_neighbor(x, z - 1, cy, p_card_dy);
+				const bool has_pz = has_compatible_neighbor(x, z + 1, cy, p_card_dy);
+
+				bool supported = false;
+				if (has_nx && has_nz && has_compatible_neighbor(x - 1, z - 1, cy, p_diag_dy)) {
+					supported = true;
+				} else if (has_px && has_nz && has_compatible_neighbor(x + 1, z - 1, cy, p_diag_dy)) {
+					supported = true;
+				} else if (has_nx && has_pz && has_compatible_neighbor(x - 1, z + 1, cy, p_diag_dy)) {
+					supported = true;
+				} else if (has_px && has_pz && has_compatible_neighbor(x + 1, z + 1, cy, p_diag_dy)) {
+					supported = true;
+				}
+
+				if (!supported) {
+					to_prune.push_back(ref.slot_idx);
+				}
+			}
+
+			if (to_prune.is_empty()) {
+				break;
+			}
+			for (u32 pi = 0; pi < to_prune.size(); ++pi) {
+				slot_alive[to_prune[pi]] = false;
+			}
+		}
+	};
+
+	// Pre-smoothing prune: strip isolated leaks while keeping Voronoi slope seams alive to be blended.
+	prune_unsupported(32, smooth_max_dy, smooth_max_dy * 2);
+
+	Vector<i32> next_y;
+	next_y.resize(slots.size());
+	for (u32 si = 0; si < slots.size(); ++si) {
+		next_y[si] = slots[si].y;
+	}
+
+	constexpr int SMOOTH_PASSES = 12;
+	for (int pass = 0; pass < SMOOTH_PASSES; ++pass) {
+		for (u32 z = 0; z < grid_dim; ++z) {
+			for (u32 x = 0; x < grid_dim; ++x) {
+				const u32 cid = z * grid_dim + x;
+				for (i32 si = cell_head[cid]; si != -1; si = slots[si].next) {
+					if (slots[si].dist == 0 || !slot_alive[si]) {
+						continue;
+					}
+					const i32 cy = slots[si].y;
+					i64 sum_y = cy;
+					i64 weight_sum = 1;
+
+					for (int dir = 0; dir < 4; ++dir) {
+						const i32 nx = static_cast<i32>(x) + dx[dir];
+						const i32 nz = static_cast<i32>(z) + dz[dir];
+						if (nx < 0 || nx >= static_cast<i32>(grid_dim) ||
+								nz < 0 || nz >= static_cast<i32>(grid_dim)) {
+							continue;
+						}
+						const u32 n_cid = static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx);
+						i32 best_nsi = -1;
+						u64 best_dy = UINT64_MAX;
+						for (i32 nsi = cell_head[n_cid]; nsi != -1; nsi = slots[nsi].next) {
+							if (!slot_alive[nsi]) {
+								continue;
+							}
+							const u64 ndy = Math::uabs64(static_cast<i64>(slots[nsi].y) - cy);
+							if (ndy <= smooth_max_dy && ndy < best_dy) {
+								best_dy = ndy;
+								best_nsi = nsi;
+							}
+						}
+						if (best_nsi != -1) {
+							const i64 w = (slots[best_nsi].dist == 0) ? 2 : 1;
+							sum_y += static_cast<i64>(slots[best_nsi].y) * w;
+							weight_sum += w;
+						}
+					}
+
+					const i64 half_w = weight_sum >> 1;
+					const i32 avg_y = static_cast<i32>((sum_y >= 0) ? ((sum_y + half_w) / weight_sum) : ((sum_y - half_w) / weight_sum));
+					next_y[si] = CLAMP(avg_y, slots[si].min_y, slots[si].max_y);
+				}
+			}
+		}
+		for (u32 si = 0; si < slots.size(); ++si) {
+			if (slots[si].dist > 0 && slot_alive[si]) {
+				slots[si].y = next_y[si];
+			}
+		}
+	}
+
+	// Post-smoothing prune: enforce link_climb_units compatibility with the 2x2 neighborhood.
+	prune_unsupported(32, static_cast<u64>(link_climb_units), static_cast<u64>(link_climb_units) * 2);
+
+#if 0
 	struct DilatedSlotRef {
 		u32 x = 0;
 		u32 z = 0;
@@ -739,6 +872,7 @@ void Baker::_dilate_ledge_open_spans(const IntParameters &p_ip, bool p_is_ceilin
 	}
 
 	prune_unsupported(32);
+#endif
 
 	// 4. Rebuild open_spans with surviving dilated spans appended per cell.
 	u32 dilated_count = 0;
@@ -2216,9 +2350,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 		const bool is_ceiling = (n == 1);
 		const Parameters &curr_parameters = is_ceiling ? parameters_ceiling : parameters;
 		const IntParameters &curr_ip = is_ceiling ? int_params_ceiling : int_params_floor;
-		
+
 		const i32 post_y_eps = curr_ip.max_y_deviation_units + curr_ip.merge_eps_units;
-		
+
 		NavMeshData &mesh = is_ceiling ? r_out_ceiling_mesh : r_out_floor_mesh;
 		PostProcess pp;
 
