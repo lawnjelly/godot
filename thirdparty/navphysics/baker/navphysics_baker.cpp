@@ -944,6 +944,10 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 							const u32 n_ab = open_spans[n_a].con[dir_b];
 							if (n_ab != UINT32_MAX) {
 								corner_y = MAX(corner_y, open_spans[n_ab].y);
+								const u32 n_ab_opp = open_spans[n_ab].con[dir_a ^ 1];
+								if (n_ab_opp != UINT32_MAX) {
+									corner_y = MAX(corner_y, open_spans[n_ab_opp].y);
+								}
 							}
 						}
 						const u32 n_b = curr_span.con[dir_b];
@@ -952,8 +956,13 @@ void Baker::_trace_region_contours(Vector<RegionContour> &out_contours, bool p_m
 							const u32 n_ba = open_spans[n_b].con[dir_a];
 							if (n_ba != UINT32_MAX) {
 								corner_y = MAX(corner_y, open_spans[n_ba].y);
+								const u32 n_ba_opp = open_spans[n_ba].con[dir_b ^ 1];
+								if (n_ba_opp != UINT32_MAX) {
+									corner_y = MAX(corner_y, open_spans[n_ba_opp].y);
+								}
 							}
 						}
+
 						v.y = corner_y;
 						v.neighbor_reg = n_reg;
 
@@ -1871,12 +1880,72 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			? static_cast<u32>(CLAMP(std::llround(static_cast<f64>(parameters.height_smooth_radius) / static_cast<f64>(parameters.voxel_cell_size)), 0LL, 16LL))
 			: 0u;
 
+	/////
+	// --- DEBUG TARGET XZ (plug in world X, Z from Godot) ---
+	constexpr bool DBG_SEAM = false;
+	const IPoint3 dbg_q(-8704, 0, 167690);
+	const i32 dbg_r_vox = 3;
+	/////
+
 	for (i32 y = 0; y < data.tile_dims.y; y++) {
 		for (i32 x = 0; x < data.tile_dims.x; x++) {
 			Tile &tile = data.get_tile(IPoint2(x, y));
 
+			////
+			const bool dbg_in_tile = DBG_SEAM &&
+					dbg_q.x >= tile.rect.position.x && dbg_q.x < tile.rect.position.x + data.tile_width_units &&
+					dbg_q.z >= tile.rect.position.y && dbg_q.z < tile.rect.position.y + data.tile_width_units;
+			const i32 dbg_vx = dbg_in_tile ? static_cast<i32>(CORE_MIN + _floor_div(dbg_q.x - tile.rect.position.x, voxel_size_units)) : -1;
+			const i32 dbg_vz = dbg_in_tile ? static_cast<i32>(CORE_MIN + _floor_div(dbg_q.z - tile.rect.position.y, voxel_size_units)) : -1;
+
+			auto dbg_dump_voxels = [&](const char *p_label) {
+				if (!dbg_in_tile) {
+					return;
+				}
+				log(String("[DBG:") + p_label + "] tile=(" + x + "," + y + ") center_v=(" + dbg_vx + "," + dbg_vz + ") q=(" + dbg_q.x + "," + dbg_q.z + ") V=" + voxel_size_units);
+				for (i32 vz = MAX(0, dbg_vz - dbg_r_vox); vz <= MIN(static_cast<i32>(WIDTH_VOXELS) - 1, dbg_vz + dbg_r_vox); ++vz) {
+					for (i32 vx = MAX(0, dbg_vx - dbg_r_vox); vx <= MIN(static_cast<i32>(WIDTH_VOXELS) - 1, dbg_vx + dbg_r_vox); ++vx) {
+						const Line &line = voxels.get_line(static_cast<u32>(vz) * WIDTH_VOXELS + static_cast<u32>(vx));
+						String s = String("  v(") + vx + "," + vz + "): ";
+						for (u32 k = 0; k < line.spans.size(); ++k) {
+							const LSpan &sp = line.spans[k];
+							s += String("[") + sp.y_min + ".." + sp.y_max + " t=" + (sp.walkable_top ? 1 : 0) + "] ";
+						}
+						log(s);
+					}
+				}
+			};
+
+			auto dbg_dump_open = [&](const char *p_label) {
+				if (!dbg_in_tile) {
+					return;
+				}
+				log(String("[DBG:") + p_label + "]");
+				for (i32 vz = MAX(0, dbg_vz - dbg_r_vox); vz <= MIN(static_cast<i32>(WIDTH_VOXELS) - 1, dbg_vz + dbg_r_vox); ++vz) {
+					for (i32 vx = MAX(0, dbg_vx - dbg_r_vox); vx <= MIN(static_cast<i32>(WIDTH_VOXELS) - 1, dbg_vx + dbg_r_vox); ++vx) {
+						const OpenCell &oc = open_cells[static_cast<u32>(vz) * WIDTH_VOXELS + static_cast<u32>(vx)];
+						if (oc.count == 0) {
+							continue;
+						}
+						String s = String("  o(") + vx + "," + vz + "): ";
+						for (u32 k = 0; k < oc.count; ++k) {
+							const OpenSpan &os = open_spans[oc.index + k];
+							s += String("[y=") + os.y + " h=" + os.height +
+									" reg=" + os.region_id + " er=" + (os.eroded ? 1 : 0) + " kb=" + (os.is_kerb ? 1 : 0) +
+									" con=(" + (os.con[0] != UINT32_MAX ? 1 : 0) + "," +
+									(os.con[1] != UINT32_MAX ? 1 : 0) + "," +
+									(os.con[2] != UINT32_MAX ? 1 : 0) + "," +
+									(os.con[3] != UINT32_MAX ? 1 : 0) + ")] ";
+						}
+						log(s);
+					}
+				}
+			};
+			/////
+
 			voxels.clear();
 			_bake_tile(tile, p_indices, q_verts, tri_material_flags);
+			dbg_dump_voxels("raw_bake");
 
 			if (!parameters.erode_ledges && int_params_floor.ledge_boost_milli >= ERODE_UNIT) {
 				_dilate_ledge_voxels(int_params_floor.ledge_boost_milli, int_params_floor.agent_height_units,
@@ -1888,6 +1957,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 						int_params_ceiling.link_climb_units,
 						int_params_ceiling.merge_eps_units, true);
 			}
+			dbg_dump_voxels("after_dilate");
 
 			// Bake to the solid grid.
 			constexpr u32 CORE_MIN = 32;
@@ -1920,6 +1990,9 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units,
 						is_ceiling ? curr_ip.link_climb_units : curr_ip.max_kerb_units);
 
+				if (!is_ceiling)
+					dbg_dump_open("after_link");
+
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				if (!is_ceiling && floor_smooth_passes > 0) {
 					_smooth_open_span_heights(floor_smooth_passes, curr_ip.agent_height_units,
@@ -1929,10 +2002,36 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				_build_regions_monotone();
 				_merge_small_regions(16);
 
-				////
+				if (!is_ceiling)
+					dbg_dump_open("after_regions");
+
+				///
+				auto dbg_dump_contours = [&](const char *p_label) {
+					if (is_ceiling || !dbg_in_tile) {
+						return;
+					}
+					const i32 lx = dbg_q.x - tile.rect.position.x;
+					const i32 lz = dbg_q.z - tile.rect.position.y;
+					const i64 r = 4 * curr_ip.voxel_size_units;
+					log(String("[DBG:") + p_label + "]");
+					for (u32 ci = 0; ci < contours.size(); ++ci) {
+						const RegionContour &rc = contours[ci];
+						for (u32 vi = 0; vi < rc.verts.size(); ++vi) {
+							const ContourVert &cv = rc.verts[vi];
+							if (Math::uabs64(static_cast<i64>(cv.x) - lx) <= static_cast<u64>(r) &&
+									Math::uabs64(static_cast<i64>(cv.z) - lz) <= static_cast<u64>(r)) {
+								log(String("  reg=") + rc.region_id + " v[" + vi + "]=(" +
+										(tile.rect.position.x + cv.x) + "," + cv.y + "," + (tile.rect.position.y + cv.z) +
+										") nreg=" + cv.neighbor_reg + " flags=" + cv.edge_flags);
+							}
+						}
+					}
+				};
+
 				_trace_region_contours(contours, !is_ceiling,
 						tile.rect.position.x, tile.rect.position.y,
 						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
+				dbg_dump_contours("contours_raw");
 
 				for (u32 i = 0; i < contours.size(); ++i) {
 					mesh_builder.simplify_contour(contours[i],
@@ -1941,6 +2040,20 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 							curr_ip.max_y_deviation_units,
 							curr_ip.contour_max_edge_len_units);
 				}
+				dbg_dump_contours("contours_simp");
+
+				////
+				//				_trace_region_contours(contours, !is_ceiling,
+				//						tile.rect.position.x, tile.rect.position.y,
+				//						min_jump_dy, is_ceiling ? nullptr : &drop_probes);
+
+				//				for (u32 i = 0; i < contours.size(); ++i) {
+				//					mesh_builder.simplify_contour(contours[i],
+				//							data.tile_width_units,
+				//							curr_ip.contour_max_error_units,
+				//							curr_ip.max_y_deviation_units,
+				//							curr_ip.contour_max_edge_len_units);
+				//				}
 
 				mesh_builder.build_tile_polygons(
 						this,
@@ -1985,6 +2098,11 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			log(String("[PolyCount] pre_pp=") + mesh.polys.size());
 		}
 
+#ifdef NP_DEV_ENABLED
+		if (!is_ceiling && DBG_SEAM) {
+			pp.debug_dump_near(mesh, "pre_pp", dbg_q.x, dbg_q.z, 8 * curr_ip.voxel_size_units);
+		}
+#endif
 		pp.process(
 				mesh,
 				curr_parameters.max_verts_per_poly,
@@ -1997,6 +2115,12 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				post_min_altitude,
 				post_fallback_y_dev,
 				post_min_collapse_len);
+
+#ifdef NP_DEV_ENABLED
+		if (!is_ceiling && DBG_SEAM) {
+			pp.debug_dump_near(mesh, "post_pp", dbg_q.x, dbg_q.z, 8 * curr_ip.voxel_size_units);
+		}
+#endif
 
 		if (!is_ceiling) {
 			log(String("[PolyCount] post_pp=") + mesh.polys.size());
@@ -2042,6 +2166,55 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 			if (curr_ip.max_jump_distance_units > 0) {
 				JumpLinks::resolve_jump_links(*this, curr_ip, min_jump_dy, mesh);
 			}
+
+			//////
+
+			if (DBG_SEAM) {
+				const i32 dbg_rad = 8 * curr_ip.voxel_size_units;
+#ifdef NP_DEV_ENABLED
+				pp.debug_dump_near(mesh, "final_floor", dbg_q.x, dbg_q.z, dbg_rad);
+#endif
+				log(String("[DBG:params] V=") + curr_ip.voxel_size_units +
+						" link_climb=" + curr_ip.link_climb_units +
+						" max_kerb=" + curr_ip.max_kerb_units +
+						" agent_h=" + curr_ip.agent_height_units +
+						" max_jump_dist=" + curr_ip.max_jump_distance_units);
+
+				// Also print edge_flags and jump/drop link counts for flagged edges near dbg_q.
+				const u64 r_sq = static_cast<u64>(dbg_rad) * static_cast<u64>(dbg_rad);
+				for (u32 p = 0; p < mesh.polys.size(); ++p) {
+					const NavPoly &poly = mesh.polys[p];
+					for (u32 k = 0; k < poly.num_indices; ++k) {
+						const u32 pv_idx = poly.first_index + k;
+						const NavPolyVert &pv = mesh.poly_verts[pv_idx];
+						if (pv.edge_flags == EDGE_NONE) {
+							continue;
+						}
+						const IPoint3 &a = mesh.vertices[pv.vert];
+						const IPoint3 &b = mesh.vertices[mesh.poly_verts[poly.first_index + ((k + 1) % poly.num_indices)].vert];
+						const i64 mx = ((static_cast<i64>(a.x) + b.x) >> 1) - dbg_q.x;
+						const i64 mz = ((static_cast<i64>(a.z) + b.z) >> 1) - dbg_q.z;
+						if (static_cast<u64>(mx * mx) + static_cast<u64>(mz * mz) > r_sq) {
+							continue;
+						}
+						u32 jl_start = 0;
+						u32 jl_cnt = 0;
+						if (mesh.find_first_jump_link(pv_idx, jl_start) != nullptr) {
+							while (jl_start + jl_cnt < mesh.jump_links.size() &&
+									mesh.jump_links[jl_start + jl_cnt].from_poly_vert_idx == pv_idx) {
+								jl_cnt++;
+							}
+						}
+						const DropEdge *de = mesh.find_drop_edge(pv_idx);
+						log(String("  flagged edge p=") + p + " pv=" + pv_idx +
+								" (" + a.x + "," + a.y + "," + a.z + ")->(" + b.x + "," + b.y + "," + b.z + ")" +
+								" flags=" + pv.edge_flags +
+								" jump_links=" + jl_cnt +
+								" drop_polys=" + (de ? de->num_drop_polys : 0));
+					}
+				}
+			}
+			////
 		}
 	}
 
