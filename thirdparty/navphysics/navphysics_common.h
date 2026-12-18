@@ -19,6 +19,7 @@ struct ModelBound {
 	FPoint3 midpoint;
 	freal quantize_scale = 1;
 	freal quantize_inv_scale = 1;
+	f64 quantize_inv_scale_squared_64 = 1;
 
 	FPoint3 quantized_to_local_64(const IPoint3 &p_pt) const {
 		return FPoint3(
@@ -102,6 +103,7 @@ struct ModelBound {
 
 		quantize_scale = quantize_scale_64;
 		quantize_inv_scale = quantize_inv_scale_64;
+		quantize_inv_scale_squared_64 = quantize_inv_scale_64 * quantize_inv_scale_64;
 	}
 };
 

@@ -263,7 +263,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 	u64 dist_from_bb_sq = bound.distance_squared(p_pt_FP);
 
 	// Calculate in 64 bit.
-	freal dist_from_bb = (double)model_bound.quantize_inv_scale * dist_from_bb_sq;
+	freal dist_from_bb = model_bound.quantize_inv_scale_squared_64 * dist_from_bb_sq;
 
 	// Quick reject.
 	if (dist_from_bb > r_best_fit) {
@@ -272,7 +272,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 
 	// Special case for inside.
 	if (bound.contains_point(p_pt_FP) && poly_contains_point(p_poly_id, p_pt_FP)) {
-		freal poly_height = find_float_height_on_poly_plane(p_poly_id, p_pt_FP);
+		i32 poly_height = find_height_on_poly_plane(p_poly_id, p_pt_FP);
 		freal y_offset = (p_pt_local.y - poly_height);
 		freal y_offset_squared = y_offset * y_offset;
 		if (y_offset_squared < r_best_fit) {
@@ -281,9 +281,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 			r_agent.set_wall_id(UINT32_MAX);
 			r_agent.set_2d_pos(p_pt_FP);
 
-			//i32 fp_height = (poly_height + _f32_to_fp_offset.y) * _f32_to_fp_scale;
-			i32 fp_height = (poly_height - model_bound.aabb.position.y) * model_bound.quantize_scale;
-			r_agent.set_height(fp_height);
+			r_agent.set_height(poly_height);
 		}
 		return;
 	}
@@ -332,9 +330,12 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 		log(String("\tbest_poly ") + p_poly_id + ", best_wall " + best_wall + ", fraction " + best_fraction);
 		r_agent.set_poly_id(p_poly_id);
 		r_agent.set_wall_id(best_wall);
-		
+
 		// FixMe: Does this need to take account of wall.verts_swapped?
 		r_agent.set_2d_pos(_calculate_position_along_wall(best_wall, best_fraction));
+
+		i32 poly_height = find_height_on_poly_plane(p_poly_id, r_agent.get_2d_pos());
+		r_agent.set_height(poly_height);
 	}
 }
 
