@@ -112,9 +112,19 @@ bool Mesh::_agent_enter_poly(u32 p_old_poly_id, u32 p_new_poly_id, bool p_force_
 */
 
 u32 Mesh::find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const {
+	// Special case, not moving.
+	u64 local_vel_length_sq = p_jl.vel_local.xz().length_squared();
+	if (!local_vel_length_sq) {
+		// This prevents a divide by zero in estimating the height after a jump,
+		// but there may be some situation in which we want to transition with no XZ velocity?
+		// Investigate later.
+		return UINT32_MAX;
+	}
+	freal local_vel_length = Math::sqrt_real(local_vel_length_sq);
+
 	// Go through the list of external connecting edges and see if
 	// the jump crosses any.
-	freal p_height = p_jl.pt_to_local.y;
+	i32 agent_height = p_jl.to_local.y;
 
 	IPoint2 a, b;
 	IPoint2 pt_hit;
@@ -180,7 +190,7 @@ u32 Mesh::find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataL
 			// Calculate the height of the agent AFTER the jump to the ledge,
 			// at the current velocity.
 			// This is potentially slow calculation, or can use look up table.
-			i32 agent_height_after_jump = _estimate_height_after_ledge_jump(p_agent, p_height, p_jl.vel_local.xz().lengthf(), (pt_hit - p_jl.to_local.xz()).lengthf());
+			i32 agent_height_after_jump = _estimate_height_after_ledge_jump(p_agent, agent_height, local_vel_length, (pt_hit - p_jl.to_local.xz()).lengthf());
 
 			//log(String("\t\tpredicted jump to ledge is ") + (agent_height_after_jump - p_height) + " different than current agent height for poly ID " + poly_id + ".");
 
