@@ -385,8 +385,8 @@ protected:
 		const Poly &poly = get_poly(p_poly_id, p_ceiling);
 		u32 num_verts = MIN(poly.num_inds, p_max_verts);
 		for (u32 n = 0; n < num_verts; n++) {
-			u32 ind = get_ind(poly.first_ind + n);
-			r_verts[n] = get_vert(ind);
+			u32 ind = get_ind(poly.first_ind + n, p_ceiling);
+			r_verts[n] = get_vert(ind, p_ceiling);
 		}
 		return num_verts;
 	}

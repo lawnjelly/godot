@@ -414,6 +414,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 			poly_height = find_height_on_poly_plane(w.poly_id, p_to);
 			on_poly = true;
 		} else if (wall_find_intersect(wall_id, p_from, p_to, pt_hit)) {
+//		if (wall_segments_find_intersect(wall_id, p_from, p_to, pt_hit)) {
 			poly_height = find_height_on_poly_plane(w.poly_id, pt_hit);
 		} else {
 			continue;
