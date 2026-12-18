@@ -25,15 +25,15 @@ class Baker {
 	friend class JumpLinks;
 	friend class MeshBuilder;
 	friend struct DebugProbe;
-	
+
 	// Optionally override with #ifndef NP_TILE_CORE_VOXELS
 	static constexpr u32 TILE_CORE_VOXELS = 256;
 	static constexpr u32 TILE_MARGIN_VOXELS = 32;
 	static constexpr u32 CORE_MIN = TILE_MARGIN_VOXELS;
 	static constexpr u32 CORE_MAX = TILE_MARGIN_VOXELS + TILE_CORE_VOXELS;
 	static constexpr u32 WIDTH_VOXELS = TILE_CORE_VOXELS + 2 * TILE_MARGIN_VOXELS;
-	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;	
-	
+	static constexpr u32 NUM_VOXELS = WIDTH_VOXELS * WIDTH_VOXELS;
+
 	static constexpr i32 ERODE_UNIT = 1000;
 	static constexpr i32 ERODE_DIAG = 1414;
 
@@ -176,13 +176,13 @@ public:
 		u16 region_id = 0;
 		Vector<ContourVert> verts;
 	};
-	
+
 	struct DebugProbe {
 		bool enabled = false;
 		IPoint3 center_q;
 		i32 radius_vox = 24;
 		i32 radius_units = 0;
-		
+
 		bool in_tile = false;
 		i32 tile_origin_x = 0;
 		i32 tile_origin_z = 0;
@@ -190,19 +190,19 @@ public:
 		i32 local_z = 0;
 		i32 voxel_x = -1;
 		i32 voxel_z = -1;
-		
+
 		void reset() {
 			enabled = false;
 			in_tile = false;
 		}
-		
+
 		void setup(const FPoint3 &p_world_pos, i32 p_radius_vox, const FPoint3 &p_raw_center, f64 p_q_scale, i32 p_voxel_size_units) {
 			enabled = true;
 			center_q.quantize_from(p_world_pos, p_raw_center, p_q_scale);
 			radius_vox = p_radius_vox;
 			radius_units = p_radius_vox * p_voxel_size_units;
 		}
-		
+
 		void begin_tile(const IRect2 &p_tile_rect, i32 p_core_min, i32 p_voxel_size_units) {
 			if (!enabled) {
 				in_tile = false;
@@ -226,12 +226,12 @@ public:
 				voxel_z = -1;
 			}
 		}
-		
+
 		bool is_near_local(i32 p_lx, i32 p_lz) const {
 			return Math::uabs64(static_cast<i64>(p_lx) - local_x) <= static_cast<u64>(radius_units) &&
 					Math::uabs64(static_cast<i64>(p_lz) - local_z) <= static_cast<u64>(radius_units);
 		}
-		
+
 		void dump_voxels(const Baker &p_baker, const char *p_label, i32 p_tile_x, i32 p_tile_y) const;
 		void dump_open(const Baker &p_baker, const char *p_label, i32 p_max_vox_r = 4) const;
 		void dump_region_grid(const Baker &p_baker, const char *p_label) const;
@@ -241,7 +241,7 @@ public:
 
 private:
 	DebugProbe dbg;
-	
+
 	struct DropProbe {
 		IPoint3 edge_pos;
 		i8 out_dx = 0;
@@ -355,11 +355,11 @@ private:
 			NP_DEV_ASSERT(p_y < WIDTH_VOXELS);
 			return (p_y * WIDTH_VOXELS) + p_x;
 		}
-		
+
 	public:
 		BitVoxels() {
 			lines.resize(NUM_VOXELS);
-		}	
+		}
 
 		Line &get_line(u32 p_id) {
 			return lines[p_id];
@@ -395,7 +395,7 @@ private:
 	struct Data {
 		i32 tile_width_units = static_cast<i32>(TILE_CORE_VOXELS);
 		i32 tile_margin_units = static_cast<i32>(TILE_MARGIN_VOXELS);
-		i32 tile_width_expanded_units = static_cast<i32>(WIDTH_VOXELS);		
+		i32 tile_width_expanded_units = static_cast<i32>(WIDTH_VOXELS);
 		IPoint2 grid_origin_xz;
 
 		Vector<Tile> tiles;
@@ -418,11 +418,10 @@ private:
 		u32 height = 0; // tile_dims.y * 128
 		Vector<OpenCell> cells; // Reuses { index, count }
 		Vector<SolidSpan> spans;
-		
-		
+
 		void init(i32 p_tiles_x, i32 p_tiles_z) {
 			width = static_cast<u32>(p_tiles_x) * TILE_CORE_VOXELS;
-			height = static_cast<u32>(p_tiles_z) * TILE_CORE_VOXELS;		
+			height = static_cast<u32>(p_tiles_z) * TILE_CORE_VOXELS;
 			cells.resize(width * height);
 			spans.clear();
 			for (u32 i = 0; i < cells.size(); ++i) {
@@ -444,6 +443,7 @@ private:
 	void _consolidate_spans(u32 p_line_id, i32 merge_eps_units);
 	void _build_open_spans(i32 agent_height_units, bool is_ceiling);
 
+	void _promote_wall_top_open_spans(i32 agent_height_units, i32 link_climb_units);
 	void _promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units);
 	void _link_open_spans(i32 agent_height_units, i32 agent_max_climb_units, i32 max_kerb_units);
 	void _smooth_open_span_heights(u32 p_passes, i32 agent_height_units, i32 max_shift_units);

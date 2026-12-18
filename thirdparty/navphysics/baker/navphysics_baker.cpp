@@ -246,6 +246,121 @@ void Baker::DebugProbe::dump_flagged_edges(const NavMeshData &p_mesh) const {
 	}
 }
 
+void Baker::_promote_wall_top_open_spans(i32 agent_height_units, i32 link_climb_units) {
+	const u32 grid_dim = WIDTH_VOXELS;
+	constexpr int dx[4] = { -1, 1, 0, 0 };
+	constexpr int dz[4] = { 0, 0, -1, 1 };
+
+	struct ExtraWallTop {
+		OpenSpan span;
+		i32 next = -1;
+	};
+
+	Vector<i32> cell_head;
+	cell_head.resize(NUM_VOXELS);
+	for (u32 i = 0; i < NUM_VOXELS; ++i) {
+		cell_head[i] = -1;
+	}
+	Vector<ExtraWallTop> extras;
+
+	for (u32 z = 0; z < grid_dim; ++z) {
+		for (u32 x = 0; x < grid_dim; ++x) {
+			const u32 cid = z * grid_dim + x;
+			const Line &l = voxels.get_line(cid);
+			const u32 scount = l.spans.size();
+
+			for (u32 i = 0; i < scount; ++i) {
+				const LSpan &sp = l.spans[i];
+				if (sp.walkable_top) {
+					continue;
+				}
+
+				const i64 next_ceil_y = (i + 1 < scount) ? static_cast<i64>(l.spans[i + 1].y_min) : INT64_MAX;
+				const i64 clearance = (next_ceil_y == INT64_MAX) ? INT64_MAX : (next_ceil_y - sp.y_max);
+				if (clearance < agent_height_units) {
+					continue;
+				}
+
+				// Skip if an OpenSpan already exists near this height in the column.
+				bool overlaps = false;
+				const OpenCell &cell = open_cells[cid];
+				for (u32 oi = 0; oi < cell.count; ++oi) {
+					if (Math::uabs64(static_cast<i64>(open_spans[cell.index + oi].y) - sp.y_max) < static_cast<u64>(agent_height_units)) {
+						overlaps = true;
+						break;
+					}
+				}
+				if (!overlaps) {
+					for (i32 ei = cell_head[cid]; ei != -1; ei = extras[ei].next) {
+						if (Math::uabs64(static_cast<i64>(extras[ei].span.y) - sp.y_max) < static_cast<u64>(agent_height_units)) {
+							overlaps = true;
+							break;
+						}
+					}
+				}
+				if (overlaps) {
+					continue;
+				}
+
+				// Reject steep cliff/wall faces that continue upward in an adjacent column
+				// so only actual top edges (poles, fences, wires, wall caps) are promoted.
+				bool backed_by_higher_wall = false;
+				const i64 wall_min = static_cast<i64>(sp.y_max) + link_climb_units;
+				const i64 wall_max = static_cast<i64>(sp.y_max) + agent_height_units;
+				for (int dir = 0; dir < 4 && !backed_by_higher_wall; ++dir) {
+					const int nx = static_cast<int>(x) + dx[dir];
+					const int nz = static_cast<int>(z) + dz[dir];
+					if (nx < 0 || nx >= static_cast<int>(grid_dim) ||
+							nz < 0 || nz >= static_cast<int>(grid_dim)) {
+						continue;
+					}
+					const Line &nl = voxels.get_line(static_cast<u32>(nz) * grid_dim + static_cast<u32>(nx));
+					for (u32 k = 0; k < nl.spans.size(); ++k) {
+						const LSpan &ns = nl.spans[k];
+						if (static_cast<i64>(ns.y_max) > wall_min && static_cast<i64>(ns.y_min) < wall_max) {
+							backed_by_higher_wall = true;
+							break;
+						}
+					}
+				}
+				if (backed_by_higher_wall) {
+					continue;
+				}
+
+				OpenSpan ws;
+				ws.y = sp.y_max;
+				ws.height = (clearance >= OpenSpan::OPEN_SKY) ? OpenSpan::OPEN_SKY : static_cast<i32>(clearance);
+				ws.is_kerb = false; // Physical ledge so _dilate_ledge_open_spans fills/widens it.
+				const i32 new_idx = static_cast<i32>(extras.size());
+				extras.push_back({ ws, cell_head[cid] });
+				cell_head[cid] = new_idx;
+			}
+		}
+	}
+
+	if (extras.is_empty()) {
+		return;
+	}
+
+	Vector<OpenSpan> rebuilt;
+	rebuilt.resize(open_spans.size() + extras.size());
+	u32 write_idx = 0;
+	for (u32 cid = 0; cid < NUM_VOXELS; ++cid) {
+		OpenCell &cell = open_cells[cid];
+		const u32 old_idx = cell.index;
+		const u32 old_cnt = cell.count;
+		cell.index = write_idx;
+		for (u32 i = 0; i < old_cnt; ++i) {
+			rebuilt[write_idx++] = open_spans[old_idx + i];
+		}
+		for (i32 ei = cell_head[cid]; ei != -1; ei = extras[ei].next) {
+			rebuilt[write_idx++] = extras[ei].span;
+			cell.count++;
+		}
+	}
+	open_spans = rebuilt;
+}
+
 void Baker::_promote_kerb_open_spans(i32 agent_height_units, i32 link_climb_units, i32 max_kerb_units) {
 	if (max_kerb_units <= 0 || open_spans.is_empty()) {
 		return;
@@ -2285,7 +2400,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 	// Uncomment with Godot world X, Y, Z to inspect a coordinate:
 	dbg.reset();
-	//dbg.setup(FPoint3(-13.47f, 3.45f, 57.18f), 24, raw_center, q_scale, voxel_size_units);
+	//dbg.setup(FPoint3(-15.23f, 4.366f, 53.265f), 4, raw_center, q_scale, voxel_size_units);
 
 	for (i32 y = 0; y < data.tile_dims.y; y++) {
 		for (i32 x = 0; x < data.tile_dims.x; x++) {
@@ -2322,6 +2437,7 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 
 				_build_open_spans(curr_ip.agent_height_units, is_ceiling);
 				if (!is_ceiling) {
+					_promote_wall_top_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units);
 					_promote_kerb_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units, curr_ip.max_kerb_units);
 				}
 				if (curr_ip.ledge_boost_milli >= ERODE_UNIT) {
@@ -2329,7 +2445,6 @@ void Baker::bake(const Parameters &p_parameters, Span<u32> p_indices, Span<FPoin
 				}
 				_link_open_spans(curr_ip.agent_height_units, curr_ip.link_climb_units,
 						is_ceiling ? curr_ip.link_climb_units : curr_ip.max_kerb_units);
-
 
 				_erode_walkable_area(curr_ip.erode_radius_milli, curr_ip.agent_height_units, curr_ip.max_kerb_units, is_ceiling);
 				if (!is_ceiling && floor_smooth_passes > 0) {

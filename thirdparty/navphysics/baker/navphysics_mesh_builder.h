@@ -28,13 +28,11 @@ public:
 	};
 
 	using WeldMap = std::unordered_map<WeldKey, u32, WeldKeyHash>;
-	
-	
+
 	void simplify_contour(Baker::RegionContour &r_contour, i32 p_tile_w,
 			i32 p_max_error_units, i32 p_max_y_deviation_units, i32 p_max_edge_len_units,
-			const Baker::DebugProbe *p_dbg = nullptr) const;	
-	
-	
+			const Baker::DebugProbe *p_dbg = nullptr) const;
+
 	void build_tile_polygons(const Baker *p_baker,
 			const Vector<Baker::RegionContour> &p_contours,
 			Baker::NavMeshData &r_out_mesh,
@@ -42,7 +40,7 @@ public:
 			i32 p_tile_core_origin_x, i32 p_tile_core_origin_z,
 			u32 p_max_verts_per_poly, i32 p_max_y_deviation_units,
 			i32 p_link_climb_units, u32 p_min_sin_sq_q30) const;
-	
+
 private:
 	bool _sample_region_y(const Baker *p_baker, u16 p_region_id,
 			i64 p_x, i64 p_z, i64 p_expected_y, i32 &r_y) const;
@@ -50,14 +48,13 @@ private:
 			const IPoint3 &p_a, const IPoint3 &p_b) const;
 	u64 _ear_surface_y_error(const Baker *p_baker, u16 p_region_id,
 			const IPoint3 &p_a, const IPoint3 &p_b, const IPoint3 &p_c) const;
-	
+
 	void _triangulate_contour(const Baker *p_baker, u16 p_region_id,
 			const Vector<IPoint3> &verts, i32 max_y_deviation_units,
 			i32 link_climb_units, Vector<Tri> &out_tris) const;
 	void _flip_edges_delaunay(const Baker *p_baker, u16 p_region_id,
 			const Vector<IPoint3> &verts, Vector<Tri> &tris,
-			i32 max_y_deviation_units, i32 link_climb_units) const;	
-	
+			i32 max_y_deviation_units, i32 link_climb_units) const;
 
 private:
 	void _point_segment_error_xz_y(const Baker::ContourVert &p, const Baker::ContourVert &a, const Baker::ContourVert &b,
