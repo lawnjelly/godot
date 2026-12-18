@@ -103,6 +103,7 @@ private:
 	struct FPData
 	{
 		i32 max_step_up = 0;
+		i32 max_drop_down = 0;
 		i32 collision_height = 0;
 	} fp_data;
 	
