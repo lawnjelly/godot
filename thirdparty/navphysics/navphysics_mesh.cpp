@@ -323,7 +323,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 
 		if (dist_sq < r_best_fit) {
 			r_best_fit = dist_sq;
-			best_wall = ind_a;
+			best_wall = poly.first_ind + n;
 			best_fraction = f;
 		}
 	}
@@ -332,6 +332,8 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 		log(String("\tbest_poly ") + p_poly_id + ", best_wall " + best_wall + ", fraction " + best_fraction);
 		r_agent.set_poly_id(p_poly_id);
 		r_agent.set_wall_id(best_wall);
+		
+		// FixMe: Does this need to take account of wall.verts_swapped?
 		r_agent.set_2d_pos(_calculate_position_along_wall(best_wall, best_fraction));
 	}
 }
