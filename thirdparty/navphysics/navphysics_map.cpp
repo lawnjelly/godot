@@ -664,7 +664,8 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 #endif
 		}
 
-		// Get the velocity into local navmesh space
+		// Get the velocity into local navmesh space.
+		//agent.fimpulse3 = mesh_instance.velocity_local_fixed_point_to_world_space(mesh_instance.get_mesh(), agent.get_velocity());
 		agent.fimpulse3 = mesh_instance.get_transform_inverse().basis.xform(agent.fimpulse3);
 
 		NP_LLLOG(String("agent : ") + p_agent_id);

@@ -514,6 +514,9 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 		if (!_is_bake_poly_valid(floor, p_mesh.bound, index_count, num_inds, false)) {
 			log(String("Floor poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
+
+			NP_ERR_PRINT("This probably won't lead correctly, as we would need to resync drop edges etc. Fixme.");
+			return false;
 			continue;
 		}
 
@@ -2299,7 +2302,7 @@ IPoint2 Loader::_find_crossing_point_in_poly(Mesh &p_mesh, u32 p_poly_id, const 
 
 	for (int32_t y = -1; y <= 1; y++) {
 		for (int32_t x = -1; x <= 1; x++) {
-			if ((x * y) == 0)
+			if (x == 0 && y == 0)
 				continue;
 
 			pos.x = p_seed_pos.x + x;
