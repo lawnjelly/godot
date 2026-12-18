@@ -832,9 +832,9 @@ void Loader::bake_derive_float_verts(Mesh &r_dest) {
 
 	r_dest.floor.fverts3.resize(num_floor_verts);
 	r_dest.ceiling.fverts3.resize(num_ceiling_verts);
-	
+
 	NP_DEV_ASSERT(r_dest.model_bound.aabb.size != FPoint3());
-	
+
 	for (u32 i = 0; i < num_floor_verts; i++) {
 		r_dest.floor.fverts3[i] = r_dest.model_bound.to_model_space_64(r_dest.get_vert(i));
 	}
@@ -1241,10 +1241,10 @@ bool Loader::extract_working_data(WorkingMeshData &r_data, const Mesh &p_mesh) {
 		d.connections[c].wall_ids = count ? data.connections[c].wall_ids.ptr() : nullptr;
 	}
 
-//	d.fixed_point_to_float_offset = p_mesh._fp_to_f32_offset;
-//	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
-//	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
-//	d.float_to_fixed_point_scale = p_mesh._f32_to_fp_scale;
+	//	d.fixed_point_to_float_offset = p_mesh._fp_to_f32_offset;
+	//	d.fixed_point_to_float_scale = p_mesh._fp_to_f32_scale;
+	//	d.float_to_fixed_point_offset = p_mesh._f32_to_fp_offset;
+	//	d.float_to_fixed_point_scale = p_mesh._f32_to_fp_scale;
 	//d.aabb = p_mesh._aabb;
 
 	return true;
@@ -1282,6 +1282,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.floor.num_polys))
 		return false;
+	log_load(String("\t") + md.floor.num_verts + " floor polys.");
 
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.ceiling.num_verts))
 		return false;
@@ -1291,20 +1292,25 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.ceiling.num_polys))
 		return false;
+	log_load(String("\t") + md.ceiling.num_verts + " ceiling polys.");
 
 	u32 num_drop_edges = 0;
 	u32 num_drop_polys = 0;
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_drop_edges))
 		return false;
+	log_load(String("\t") + num_drop_edges + " drop edges.");
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_drop_polys))
 		return false;
+	log_load(String("\t") + num_drop_polys + " drop polys.");
 
 	u32 num_jump_edges = 0;
 	u32 num_jump_link_wall_ids = 0;
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_edges))
 		return false;
+	log_load(String("\t") + num_jump_edges + " jump edges.");
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, num_jump_link_wall_ids))
 		return false;
+	log_load(String("\t") + num_jump_link_wall_ids + " jump link wall ids.");
 
 	// 1. Read counts
 	for (u32 c = 0; c < (u32)WallConnectionType::WALL_CONN_MAX; c++) {
@@ -1360,15 +1366,15 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 	}
 	log_load("Offsets and scales read OK.");
 
-//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.position)) {
-//		log("Failed to read aabb.position.");
-//		return false;
-//	}
-//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.size)) {
-//		log("Failed to read aabb.size.");
-//		return false;
-//	}
-//	log_load("AABB read OK.");
+	//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.position)) {
+	//		log("Failed to read aabb.position.");
+	//		return false;
+	//	}
+	//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.size)) {
+	//		log("Failed to read aabb.size.");
+	//		return false;
+	//	}
+	//	log_load("AABB read OK.");
 	if (!RawLoader::read_u32(&p_data, p_num_bytes, md.agent_radius)) {
 		log("Failed to read agent_radius.");
 		return false;
@@ -1623,8 +1629,8 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_fpoint3(_save_data, md.float_to_fixed_point_offset);
 	RawLoader::write_f32(_save_data, md.float_to_fixed_point_scale);
 
-//	RawLoader::write_fpoint3(_save_data, md.aabb.position);
-//	RawLoader::write_fpoint3(_save_data, md.aabb.size);
+	//	RawLoader::write_fpoint3(_save_data, md.aabb.position);
+	//	RawLoader::write_fpoint3(_save_data, md.aabb.size);
 
 	RawLoader::write_u32(_save_data, md.agent_radius);
 	RawLoader::write_u32(_save_data, md.agent_height);
@@ -1717,10 +1723,10 @@ bool Loader::load_working_data(const WorkingMeshData &p_data, Mesh &r_mesh) {
 
 	r_mesh.extension_data.agent_radius = p_data.agent_radius;
 	r_mesh.extension_data.agent_height = p_data.agent_height;
-	
+
 	//r_mesh._aabb = p_data.aabb;
 	r_mesh.model_bound = p_data.bound;
-	
+
 	// FLOOR
 	load_working_data_submesh(p_data.floor, r_mesh.floor);
 	r_mesh._polys_extra.resize(p_data.floor.num_polys);
@@ -1814,8 +1820,7 @@ bool Loader::bake_mesh(const CompactMesh &p_source_mesh, Mesh &r_mesh) {
 		return false;
 	if (!p_source_mesh.floor.indices.size())
 		return false;
-	
-	
+
 	if (!bake_load_polys(p_source_mesh, r_mesh)) {
 		goto failed;
 	}
