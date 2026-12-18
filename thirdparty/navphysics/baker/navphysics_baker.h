@@ -162,6 +162,7 @@ public:
 		freal contour_max_edge_length = 0; // 0 is disabled.
 		bool input_is_counter_clockwise = true;
 		bool erode_ledges = false;
+		bool promote_wall_tops = true; // Promote unobstructed tops of vertical/steep walls (fences, poles, wires) to walkable spans.
 	};
 
 	struct ContourVert {

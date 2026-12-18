@@ -247,6 +247,10 @@ void Baker::DebugProbe::dump_flagged_edges(const NavMeshData &p_mesh) const {
 }
 
 void Baker::_promote_wall_top_open_spans(i32 agent_height_units, i32 link_climb_units) {
+	if (!parameters.promote_wall_tops) {
+		return;
+	}
+
 	const u32 grid_dim = WIDTH_VOXELS;
 	constexpr int dx[4] = { -1, 1, 0, 0 };
 	constexpr int dz[4] = { 0, 0, -1, 1 };
