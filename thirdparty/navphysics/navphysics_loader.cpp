@@ -39,6 +39,7 @@ bool RawLoader::read_u32(const u8 **pp_data, u32 &r_bytes_left, u32 &r_value) {
 	// Big / little endian?
 	r_value = *pval;
 	*pp_data += 4;
+	r_bytes_left -= 4;
 	return true;
 }
 
@@ -51,6 +52,7 @@ bool RawLoader::read_i32(const u8 **pp_data, u32 &r_bytes_left, i32 &r_value) {
 	// Big / little endian?
 	r_value = *pval;
 	*pp_data += 4;
+	r_bytes_left -= 4;
 	return true;
 }
 
@@ -64,6 +66,7 @@ bool RawLoader::read_f32(const u8 **pp_data, u32 &r_bytes_left, f32 &r_value) {
 	// Big / little endian?
 	r_value = *pval;
 	*pp_data += 4;
+	r_bytes_left -= 4;
 	return true;
 }
 
@@ -77,6 +80,7 @@ bool RawLoader::read_f64(const u8 **pp_data, u32 &r_bytes_left, f64 &r_value) {
 	// Big / little endian?
 	r_value = *pval;
 	*pp_data += 8;
+	r_bytes_left -= 8;
 	return true;
 }
 
