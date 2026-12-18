@@ -11,7 +11,7 @@
 
 #include <cstring>
 
-#define NAVPHYSICS_FILE_VERSION 116
+#define NAVPHYSICS_FILE_VERSION 117
 
 namespace NavPhysics {
 
@@ -1343,6 +1343,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 #undef RAW_LOADER_READ_FIELD
 
+#if 0
 	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.fixed_point_to_float_offset)) {
 		log("Failed to read fixed_point_to_float_offset.");
 		return false;
@@ -1360,6 +1361,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 		return false;
 	}
 	log_load("Offsets and scales read OK.");
+#endif
 
 	//	if (!RawLoader::read_fpoint3(&p_data, p_num_bytes, md.aabb.position)) {
 	//		log("Failed to read aabb.position.");
@@ -1619,10 +1621,12 @@ uint32_t Loader::prepare_raw_data(Mesh &r_mesh) {
 	RawLoader::write_f64(_save_data, md.bound.quantize_scale_64);
 	RawLoader::write_f64(_save_data, md.bound.quantize_inv_scale_64);
 
+#if 0
 	RawLoader::write_fpoint3(_save_data, md.fixed_point_to_float_offset);
 	RawLoader::write_f32(_save_data, md.fixed_point_to_float_scale);
 	RawLoader::write_fpoint3(_save_data, md.float_to_fixed_point_offset);
 	RawLoader::write_f32(_save_data, md.float_to_fixed_point_scale);
+#endif
 
 	//	RawLoader::write_fpoint3(_save_data, md.aabb.position);
 	//	RawLoader::write_fpoint3(_save_data, md.aabb.size);

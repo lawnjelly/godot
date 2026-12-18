@@ -91,11 +91,11 @@ public:
 
 		ConnectionList connections[(u32)WallConnectionType::WALL_CONN_MAX];
 
-		freal float_to_fixed_point_scale;
-		FPoint3 float_to_fixed_point_offset;
+//		freal float_to_fixed_point_scale;
+//		FPoint3 float_to_fixed_point_offset;
 
-		freal fixed_point_to_float_scale;
-		FPoint3 fixed_point_to_float_offset;
+//		freal fixed_point_to_float_scale;
+//		FPoint3 fixed_point_to_float_offset;
 
 		//AABB aabb;
 
