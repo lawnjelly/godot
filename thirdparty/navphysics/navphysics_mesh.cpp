@@ -192,13 +192,19 @@ u32 Mesh::find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataL
 			// This is potentially slow calculation, or can use look up table.
 			i32 agent_height_after_jump = _estimate_height_after_ledge_jump(p_agent, agent_height, local_vel_length, (pt_hit - p_jl.to_local.xz()).lengthf());
 
+			// The jump would take too long, the estimate failed.
+			if (agent_height_after_jump == INT32_MIN) {
+				continue;
+			}
+
 			//log(String("\t\tpredicted jump to ledge is ") + (agent_height_after_jump - p_height) + " different than current agent height for poly ID " + poly_id + ".");
 
 			// Get relative height of the step, relative to the agent.
-			//			height -= p_height;
+			// Positive height is stepis HIGHER than the agent.
 			height -= agent_height_after_jump;
 
 #if 1
+			// Max drop is a negative number (it has been flipped earlier).
 			if (height < p_max_drop) {
 				continue;
 			}
@@ -1291,19 +1297,38 @@ Mesh::JumpWithinMeshResult Mesh::jump_within_mesh(Agent &r_agent, u32 p_source_w
 }
 
 i32 Mesh::_estimate_height_after_ledge_jump(const Agent &p_agent, i32 p_agent_height, freal p_forward_velocity, freal p_dist_to_ledge) const {
+	// NOTE: This routine needs debugging, there have been some gravity fixes.
+
 	// Approx ticks to ledge.
 	u32 ticks_to_ledge = u32(p_dist_to_ledge / p_forward_velocity);
+
+	// Cap for too many ticks.
+	if (ticks_to_ledge > 256) {
+		return INT32_MIN;
+	}
 
 	// Predict height of agent after these ticks.
 	i32 height = p_agent_height;
 	i32 jump_vel = p_agent.get_jump_velocity();
 
-	// TODO: This is not accounting for not straight down gravity!!
-	i32 gravity = dist_float_to_fixed_point(p_agent.gravity);
+	//i32 gravity = dist_float_to_fixed_point(p_agent.gravity);
+
+	// Agent gravity in world space.
+	// MeshInstance gravity determines direction and scales from world space to local integer space.
+	FPoint3 g = AgentStatus::current_mesh_instance_gravity * p_agent.gravity;
+
+	// FIXME.
+	// Note this isn't entirely correct, it's not accounting for the gravity altering the forward velocity...
+	// We are assuming orientated upwards.
+	i32 gravity = g.y;
 
 	for (u32 n = 0; n < ticks_to_ledge; n++) {
-		height += jump_vel;
-		jump_vel -= gravity;
+		if (jump_vel >= 0) {
+			height += jump_vel;
+		} else {
+			height += jump_vel * 2;
+		}
+		jump_vel += gravity;
 	}
 
 	return height;

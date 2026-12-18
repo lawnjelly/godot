@@ -643,6 +643,8 @@ void MeshInstance::iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 		//r_agent.apply_friction();
 	}
 */
+	
+	AgentStatus::current_mesh_instance_gravity = get_gravity_local_space();
 
 	// Add the instant impulse before the move, then remove it afterwards
 	if (r_agent.instant_impulse != IPoint2()) {
@@ -772,13 +774,13 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 			// and the offset downward of the ceiling mesh from the ceiling (agent radius?).
 			height -= r_agent.get_fp_data().collision_height;
 			//height -= mesh.dist_float_to_fixed_point(r_agent.collision_height - mesh.mesh_params.agent_radius);
-
-			r_agent.iterate_jump_after(*this, &height);
+			
+			r_agent.iterate_jump_after(&height);
 			return;
 		}
 	}
 
-	r_agent.iterate_jump_after(*this);
+	r_agent.iterate_jump_after();
 }
 
 bool MeshInstance::_agent_enter_poly(Agent &r_agent, u32 p_new_poly_id, bool p_force_allow) {

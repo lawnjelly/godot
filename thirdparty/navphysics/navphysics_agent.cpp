@@ -23,6 +23,8 @@ bool AgentStatus::jump_cross_only = false;
 u32 AgentStatus::suggested_poly_id = UINT32_MAX;
 u32 AgentStatus::jump_mesh_instance_id = UINT32_MAX;
 
+FPoint3 AgentStatus::current_mesh_instance_gravity = FPoint3();
+
 void AgentStatus::debug_print(String p_sz) {
 	log(p_sz + String(" ... AgentStatus : wall_id ") + jump_wall_id + ", wall_pos " + jump_target_wall_pos + ", cross_pos " + jump_target_cross_pos + ", poly " + suggested_poly_id + ", meshi_id " + jump_mesh_instance_id + ", target_set " + jump_cross_only);
 }
@@ -169,7 +171,7 @@ void Agent::iterate_jump_before(const MeshInstance &p_mesh_instance) {
 	}
 }
 
-void Agent::iterate_jump_after(const MeshInstance &p_mesh_instance, const i32 *p_ceiling_height) {
+void Agent::iterate_jump_after(const i32 *p_ceiling_height) {
 	// Remove on_agent flag, it must be continuously set if we are
 	// walking on another agent.
 	if (on_agent) {
@@ -201,12 +203,9 @@ void Agent::iterate_jump_after(const MeshInstance &p_mesh_instance, const i32 *p
 			grounded = true;
 		} else {
 			// Apply gravity for the next tick.
-			FPoint3 g = p_mesh_instance.get_gravity_local_space();
-
 			// Agent gravity in world space.
 			// MeshInstance gravity determines direction and scales from world space to local integer space.
-			g *= gravity;
-
+			FPoint3 g = AgentStatus::current_mesh_instance_gravity * gravity;
 			add_velocity(IPoint3::round_from(g));
 
 			// Have we hit the ceiling?

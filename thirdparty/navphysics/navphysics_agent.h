@@ -28,7 +28,9 @@ struct AgentStatus {
 	//static freal jump_target_local_height;
 
 	static bool jump_cross_only;
-
+	
+	static FPoint3 current_mesh_instance_gravity;
+	
 	static bool is_in_jump_link() { return jump_wall_id != UINT32_MAX; }
 	static bool changing_mesh() { return jump_mesh_instance_id != UINT32_MAX; }
 
@@ -53,6 +55,7 @@ struct AgentStatus {
 		jump_target_wall_pos = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
 		jump_target_cross_pos = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
 		jump_target_vel = IPoint3(INT32_MAX, INT32_MAX, INT32_MAX);
+		current_mesh_instance_gravity = FPoint3(FLT_MAX, FLT_MAX, FLT_MAX);
 #endif
 	}
 };
@@ -92,6 +95,7 @@ private:
 	
 	IPoint3 vel;
 	
+
 	struct Data
 	{
 		FPoint3 pending_jump_world;
@@ -105,6 +109,7 @@ private:
 		i32 max_step_up = 0;
 		i32 max_drop_down = 0;
 		i32 collision_height = 0;
+		IPoint3 gravity;
 	} fp_data;
 	
 public:
@@ -123,7 +128,7 @@ public:
 
 	void set_is_changing_mesh(bool p_changing) { _is_changing_mesh = p_changing; }
 	bool is_changing_mesh() const { return _is_changing_mesh; }
-
+	
 	void set_poly_id(u32 p_poly_id);
 	void clear_poly_id() {
 		set_poly_id(UINT32_MAX);
@@ -183,7 +188,11 @@ public:
 	// Used for communicating back to the client.
 	FPoint3 debug_pos[3];
 #endif
-
+	
+	
+	//  This is in local mesh space, or world space if the up_align is not mesh.
+	freal gravity = 0;
+	
 	// The agent may be jumping *above* the floor
 	i32 floor_height = 0;
 
@@ -238,9 +247,6 @@ public:
 	freal uphill_modifier = 0;
 	freal downhill_modifier = 0;
 
-	//  This is in local mesh space, or world space if the up_align is not mesh.
-	freal gravity = 0;
-
 	// Height is the physical height of the agent,
 	// whereas agent_height is the height above the ground.
 	freal collision_radius = 1.0;
@@ -289,7 +295,7 @@ public:
 		set_jump_velocity(0);
 	}
 	void iterate_jump_before(const MeshInstance &p_mesh_instance);
-	void iterate_jump_after(const MeshInstance &p_mesh_instance, const i32 *p_ceiling_height = nullptr);
+	void iterate_jump_after(const i32 *p_ceiling_height = nullptr);
 	// void seek_yaw(float p_yaw);
 
 	// Call to blank relevant data when jumping between meshes.
