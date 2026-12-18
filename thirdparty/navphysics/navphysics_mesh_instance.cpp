@@ -987,7 +987,7 @@ void MeshInstance::body_dual_trace(const Agent &p_agent, FPoint3 p_intermediate_
 		// normal
 		NP_ERR_FAIL_COND(trace_info.slide_wall == UINT32_MAX);
 		const IPoint2 &norm = mesh.get_wall(trace_info.slide_wall).normal;
-		FPoint2 norm2 = mesh.model_bound.quantized_to_local(norm);
+		FPoint2 norm2 = mesh.model_bound.quantized_to_dist(norm);
 
 		r_result.mesh.hit_normal = FPoint3::make(norm2.x, 0, norm2.y);
 		r_result.mesh.hit_normal = get_transform().basis.xform_normal(r_result.mesh.hit_normal);
@@ -1018,7 +1018,7 @@ void MeshInstance::body_trace(const Agent &p_agent, NavPhysics::TraceResult &r_r
 		// normal
 		NP_ERR_FAIL_COND(trace_info.slide_wall == UINT32_MAX);
 		const IPoint2 &norm = mesh.get_wall(trace_info.slide_wall).normal;
-		FPoint2 norm2 = mesh.model_bound.quantized_to_local(norm);
+		FPoint2 norm2 = mesh.model_bound.quantized_to_dist(norm);
 
 		r_result.mesh.hit_normal = FPoint3::make(norm2.x, 0, norm2.y);
 		r_result.mesh.hit_normal = get_transform().basis.xform_normal(r_result.mesh.hit_normal);
