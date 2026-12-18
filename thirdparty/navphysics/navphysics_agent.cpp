@@ -47,7 +47,7 @@ void Agent::set_velocity(const IPoint3 &p_vel) {
 
 		// Cap velocity, take care of bugs.
 		constexpr u64 max_vel_sq = ((u64)NAVPHYSICS_MESH_FP_RANGE / 4) * ((u64)NAVPHYSICS_MESH_FP_RANGE / 4);
-		if (vel.length_squared() < max_vel_sq) {
+		if (p_vel.length_squared() < max_vel_sq) {
 			vel = p_vel;
 		} else {
 			// Something went wrong here.
@@ -122,6 +122,7 @@ void Agent::apply_restricted_velocity(const IPoint2 &p_new_velocity_before_restr
 	// Simplest case, there is no restriction in progress, pass through.
 	if (restriction <= 0) {
 		set_2d_velocity(p_new_velocity_before_restriction);
+		return;
 	}
 
 	// Apply the restriction to the CHANGE, not to the existing velocity.
