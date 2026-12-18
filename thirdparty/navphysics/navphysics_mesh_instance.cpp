@@ -297,7 +297,7 @@ void MeshInstance::_refresh_gravity() {
 	_scale_world_space_to_local_fixed_point = mesh.dist_float_to_fixed_point(l);
 
 	if (_is_gravity_local_space) {
-		_gravity_local_space = FPoint3(0, l, 0);
+		_gravity_local_space = FPoint3(0, -l, 0);
 	}
 
 	// Scale the down vector to integer space for the mesh.
@@ -1178,7 +1178,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 
 	// If we found a slide wall...
 	if (best_wall != UINT32_MAX) {
-		const IPoint2 a = mesh.get_vert2(mesh.get_ind(poly.first_ind + ((best_wall - 1) % poly.num_inds), true), true);
+		const IPoint2 a = mesh.get_vert2(mesh.get_ind(poly.first_ind + ((best_wall + poly.num_inds - 1) % poly.num_inds), true), true);
 		const IPoint2 b = mesh.get_vert2(mesh.get_ind(poly.first_ind + best_wall, true), true);
 
 		r_agent_velocity.slide_velocity_on_wall(a, b);
