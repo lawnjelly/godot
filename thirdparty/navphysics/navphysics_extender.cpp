@@ -38,7 +38,7 @@ bool MeshExtender::fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh,
 	
 	if (r_poly.num_inds) {
 		r_poly.center3 /= (float)r_poly.num_inds;
-		r_poly.center = p_mesh.float_to_fixed_point(r_poly.center3);
+		r_poly.center = p_mesh.model_bound.local_to_quantized(r_poly.center3);
 	}
 	
 		   // Clockwise flag not yet dealt with...

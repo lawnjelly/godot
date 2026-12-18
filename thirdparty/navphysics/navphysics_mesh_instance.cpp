@@ -14,13 +14,13 @@ const Mesh &MeshInstance::get_mesh() const {
 }
 
 FPoint3 MeshInstance::local_fixed_point_to_world_space(const Mesh &p_mesh, const IPoint3 &p_pt_local) const {
-	FPoint3 pt = p_mesh.fixed_point_to_float(p_pt_local);
+	FPoint3 pt = p_mesh.model_bound.quantized_to_local(p_pt_local);
 	return local_to_world_space(pt);
 }
 
 IPoint3 MeshInstance::world_space_to_local_fixed_point(const Mesh &p_mesh, const FPoint3 &p_pt_world) const {
 	FPoint3 pt = world_space_to_local(p_pt_world);
-	return p_mesh.float_to_fixed_point(pt);
+	return p_mesh.model_bound.local_to_quantized(pt);
 }
 
 /*
@@ -63,7 +63,7 @@ FPoint3 MeshInstance::local_velocity_with_jump_velocity_to_world_space(const Mes
 */
 
 FPoint3 MeshInstance::velocity_local_fixed_point_to_world_space(const Mesh &p_mesh, const IPoint3 &p_vel_local) const {
-	FPoint3 vel = p_mesh.dist_fixed_point_to_float(p_vel_local);
+	FPoint3 vel = p_mesh.model_bound.quantized_to_dist(p_vel_local);
 	return velocity_local_to_world_space(vel);
 }
 
@@ -77,7 +77,7 @@ FPoint3 MeshInstance::local_velocity_to_world_space(const Mesh &p_mesh, const IP
 
 IPoint3 MeshInstance::velocity_world_space_to_local_fixed_point(const Mesh &p_mesh, const FPoint3 &p_vel_world) const {
 	FPoint3 vel_local = velocity_world_space_to_local(p_vel_world);
-	return p_mesh.dist_float_to_fixed_point(vel_local);
+	return p_mesh.model_bound.dist_to_quantized(vel_local);
 }
 
 /*
@@ -132,8 +132,8 @@ void MeshInstance::block_update(Block &p_block) {
 	print_line(String("Best polygon is ") + itos(pt.poly_id));
 
 	// Now calculate the corners.
-	i32 width = mesh.dist_float_to_fixed_point(p_block.get_width());
-	i32 height = mesh.dist_float_to_fixed_point(p_block.get_height());
+	i32 width = mesh.model_bound.dist_to_quantized(p_block.get_width());
+	i32 height = mesh.model_bound.dist_to_quantized(p_block.get_height());
 
 	// Add the radius of the mesh baked agent to the width and height so that the
 	// agent slides against expanded bound.
@@ -186,7 +186,7 @@ void MeshInstance::block_set_transform(Block &p_block, const Transform &p_xform_
 	const Mesh &mesh = get_mesh();
 
 	// The local origin.
-	p_block.data.local_point.pos = mesh.float_to_fixed_point(p_xform_local.origin);
+	p_block.data.local_point.pos = mesh.model_bound.local_to_quantized(p_xform_local.origin);
 
 	// The local yaw.
 	p_block.data.yaw = p_xform_local.basis.calculate_yaw();
@@ -294,14 +294,14 @@ void MeshInstance::_refresh_gravity() {
 
 	// Also refresh general scaling while we are at it.
 	//_scale_world_space_to_local = l;
-	_scale_local_space_to_local_fixed_point = mesh.dist_float_to_fixed_point(l);
+	_scale_local_space_to_local_fixed_point = mesh.model_bound.dist_to_quantized(l);
 
 	if (_is_gravity_local_space) {
 		_gravity_local_space = FPoint3(0, -l, 0);
 	}
 
 	// Scale the down vector to integer space for the mesh.
-	_gravity_local_space = mesh.dist_float_to_fixed_point(_gravity_local_space).to_f32();
+	_gravity_local_space = mesh.model_bound.dist_to_quantized(_gravity_local_space).to_f32();
 }
 
 void MeshInstance::_set_transform(const Transform &p_xform, const Transform &p_xform_inv, bool p_is_identity) {
@@ -327,7 +327,7 @@ void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_j
 #define NP_FIND_AGENT_JUMP_WORLD_TO_FP(PARAM)                                         \
 	{                                                                                 \
 		jl.pt_##PARAM##_local = world_space_to_local(p_jump_data.pt_##PARAM##_world); \
-		jl.PARAM##_local = mesh.float_to_fixed_point(jl.pt_##PARAM##_local);          \
+		jl.PARAM##_local = mesh.model_bound.local_to_quantized(jl.pt_##PARAM##_local);          \
 	}
 
 	NP_FIND_AGENT_JUMP_WORLD_TO_FP(from);
@@ -465,7 +465,7 @@ bool MeshInstance::find_last_ditch_poly(Agent &r_agent, const FPoint3 &p_world_p
 	aabb.confine_point(pos);
 
 	// Convert position to fixed point.
-	IPoint2 ipos = mesh.float2_to_fixed_point2(pos.xz());
+	IPoint2 ipos = mesh.model_bound.local_to_quantized(pos.xz());
 
 	return mesh.find_best_poly_within_last_ditch_FINAL(r_agent, pos, ipos);
 }
@@ -500,7 +500,7 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	}
 
 	// Convert position to fixed point.
-	IPoint3 ipos = mesh.float_to_fixed_point(pos_local);
+	IPoint3 ipos = mesh.model_bound.local_to_quantized(pos_local);
 	//IPoint2 ipos = mesh.float2_to_fixed_point2(pos_local.xz());
 	NP_LLOG(String("\tfind_agent_fit ipos ") + ipos);
 
@@ -539,7 +539,7 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 
 	NP_LOG(String("teleport world vel: ") + r_agent.fimpulse3 + ", local vel: " + vel_local);
 
-	r_agent.set_pos(mesh.float_to_fixed_point(r_agent.fpos3));
+	r_agent.set_pos(mesh.model_bound.local_to_quantized(r_agent.fpos3));
 
 	NP_LOG(String("\tr_agent.pos is ") + r_agent.get_pos());
 	//r_agent.pos.set(7906, 41409);
@@ -557,7 +557,7 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 	// This look upward isn't the same as step up (which is used to allow agents to easily step up through jump links
 	// without jumping).
 	// We are just using something reasonable based on the agent dimensions (for now).
-	i32 step_up = mesh.dist_float_to_fixed_point(MAX(r_agent.collision_radius, r_agent.collision_height * (freal)0.5f));
+	i32 step_up = mesh.model_bound.dist_to_quantized(MAX(r_agent.collision_radius, r_agent.collision_height * (freal)0.5f));
 	u32 new_poly_id = mesh.find_best_poly_within(r_agent.get_pos(), r_agent.get_fp_data().max_drop_down, step_up);
 
 	// Reset the suggested poly id, as it can be used only once.
@@ -689,9 +689,9 @@ void MeshInstance::prepare_agent_for_this_mesh_instance(Agent &r_agent) const {
 	r_agent.radius_mesh_units = _calculate_agent_radius_in_mesh_units(r_agent.collision_radius);
 
 	const Mesh &mesh = get_mesh();
-	r_agent.get_fp_data().max_step_up = mesh.dist_float_to_fixed_point(r_agent.get_max_step_up());
-	r_agent.get_fp_data().max_drop_down = mesh.dist_float_to_fixed_point(r_agent.get_max_drop_down());
-	r_agent.get_fp_data().collision_height = mesh.dist_float_to_fixed_point(r_agent.collision_height);
+	r_agent.get_fp_data().max_step_up = mesh.model_bound.dist_to_quantized(r_agent.get_max_step_up());
+	r_agent.get_fp_data().max_drop_down = mesh.model_bound.dist_to_quantized(r_agent.get_max_drop_down());
+	r_agent.get_fp_data().collision_height = mesh.model_bound.dist_to_quantized(r_agent.collision_height);
 }
 
 u32 MeshInstance::_calculate_agent_radius_in_mesh_units(freal p_radius) const {
@@ -702,7 +702,7 @@ u32 MeshInstance::_calculate_agent_radius_in_mesh_units(freal p_radius) const {
 	freal radius_mesh_space = pt.length();
 
 	const Mesh &mesh = get_mesh();
-	i32 fp_radius = mesh.dist_float_to_fixed_point(radius_mesh_space);
+	i32 fp_radius = mesh.model_bound.dist_to_quantized(radius_mesh_space);
 	return Math::abs(fp_radius);
 }
 
@@ -765,7 +765,7 @@ void MeshInstance::iterate_agent_housekeeping_after(Agent &r_agent) {
 		if (mesh.find_ceiling_height(r_agent.get_poly_id(), r_agent.floor_height + r_agent.get_fp_data().collision_height, r_agent.get_pos().xz(), height, r_agent.ceiling_poly_id)) {
 #ifdef NP_DEV_ENABLED
 			// Set debug position for client.
-			FPoint3 debug_pos = mesh.fixed_point_to_float(r_agent.get_pos());
+			FPoint3 debug_pos = mesh.model_bound.quantized_to_local(r_agent.get_pos());
 			debug_pos.y = height;
 			r_agent.debug_pos[2] = debug_pos;
 #endif
@@ -960,7 +960,7 @@ void MeshInstance::body_dual_trace(const Agent &p_agent, FPoint3 p_intermediate_
 
 	// transform destination to mesh space
 	p_intermediate_destination = get_transform_inverse().xform(p_intermediate_destination);
-	IPoint2 intermediate_to = mesh.float2_to_fixed_point2(FPoint2::make(p_intermediate_destination.x, p_intermediate_destination.z));
+	IPoint2 intermediate_to = mesh.model_bound.local_to_quantized(FPoint2::make(p_intermediate_destination.x, p_intermediate_destination.z));
 
 	Mesh::TraceResult res = mesh.recursive_trace(0, p_agent.get_pos().xz(), intermediate_to, p_agent.get_poly_id(), trace_info);
 	r_result.mesh.first_trace_hit = (res != Mesh::TR_CLEAR);
@@ -971,13 +971,13 @@ void MeshInstance::body_dual_trace(const Agent &p_agent, FPoint3 p_intermediate_
 
 	// transform destination to mesh space
 	final_dest = get_transform_inverse().xform(final_dest);
-	IPoint2 final_to = mesh.float2_to_fixed_point2(FPoint2::make(final_dest.x, final_dest.z));
+	IPoint2 final_to = mesh.model_bound.local_to_quantized(FPoint2::make(final_dest.x, final_dest.z));
 
 	res = mesh.recursive_trace(0, intermediate_to, final_to, trace_info.poly_id, trace_info);
 	r_result.mesh.hit = (res != Mesh::TR_CLEAR);
 
 	if (r_result.mesh.hit) {
-		FPoint2 hp = mesh.fixed_point2_to_float2(trace_info.hit_point);
+		FPoint2 hp = mesh.model_bound.quantized_to_local(trace_info.hit_point);
 		freal height = mesh.find_float_height_on_poly_plane(trace_info.poly_id, trace_info.hit_point);
 		r_result.mesh.hit_point = FPoint3::make(hp.x, height, hp.y);
 
@@ -987,7 +987,7 @@ void MeshInstance::body_dual_trace(const Agent &p_agent, FPoint3 p_intermediate_
 		// normal
 		NP_ERR_FAIL_COND(trace_info.slide_wall == UINT32_MAX);
 		const IPoint2 &norm = mesh.get_wall(trace_info.slide_wall).normal;
-		FPoint2 norm2 = mesh.fixed_point2_to_float2(norm);
+		FPoint2 norm2 = mesh.model_bound.quantized_to_local(norm);
 
 		r_result.mesh.hit_normal = FPoint3::make(norm2.x, 0, norm2.y);
 		r_result.mesh.hit_normal = get_transform().basis.xform_normal(r_result.mesh.hit_normal);
@@ -1002,13 +1002,13 @@ void MeshInstance::body_trace(const Agent &p_agent, NavPhysics::TraceResult &r_r
 	FPoint3 dest = r_result.mesh.hit_point;
 	dest = get_transform_inverse().xform(dest);
 
-	IPoint2 to = mesh.float2_to_fixed_point2(FPoint2::make(dest.x, dest.z));
+	IPoint2 to = mesh.model_bound.local_to_quantized(FPoint2::make(dest.x, dest.z));
 
 	Mesh::TraceResult res = mesh.recursive_trace(0, p_agent.get_pos().xz(), to, p_agent.get_poly_id(), trace_info);
 	r_result.mesh.hit = (res != Mesh::TR_CLEAR);
 
 	if (r_result.mesh.hit) {
-		FPoint2 hp = mesh.fixed_point2_to_float2(trace_info.hit_point);
+		FPoint2 hp = mesh.model_bound.quantized_to_local(trace_info.hit_point);
 		freal height = mesh.find_float_height_on_poly_plane(trace_info.poly_id, trace_info.hit_point);
 		r_result.mesh.hit_point = FPoint3::make(hp.x, height, hp.y);
 
@@ -1018,7 +1018,7 @@ void MeshInstance::body_trace(const Agent &p_agent, NavPhysics::TraceResult &r_r
 		// normal
 		NP_ERR_FAIL_COND(trace_info.slide_wall == UINT32_MAX);
 		const IPoint2 &norm = mesh.get_wall(trace_info.slide_wall).normal;
-		FPoint2 norm2 = mesh.fixed_point2_to_float2(norm);
+		FPoint2 norm2 = mesh.model_bound.quantized_to_local(norm);
 
 		r_result.mesh.hit_normal = FPoint3::make(norm2.x, 0, norm2.y);
 		r_result.mesh.hit_normal = get_transform().basis.xform_normal(r_result.mesh.hit_normal);

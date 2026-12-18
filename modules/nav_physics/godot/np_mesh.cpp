@@ -876,7 +876,7 @@ bool NPMesh::get_jump_links(Vector<Vector3> &r_drop_links, Vector<Vector3> &r_ju
 
 	for (uint32_t e = 0; e < md.drop_edges.size(); e++) {
 		const NavPhysics::CompactMesh::DropEdge &de = md.drop_edges[e];
-		Vector3 cent = NPHelper::np_fpoint3_to_vector3(mesh->fixed_point_to_float(mesh->get_wall_center(de.edge_id)));
+		Vector3 cent = NPHelper::np_fpoint3_to_vector3(mesh->get_model_bound().quantized_to_local(mesh->get_wall_center(de.edge_id)));
 
 		for (uint32_t d = 0; d < de.num_drop_polys; d++) {
 			uint32_t drop_poly_id = md.drop_polys[de.first_drop_poly + d];
@@ -889,11 +889,11 @@ bool NPMesh::get_jump_links(Vector<Vector3> &r_drop_links, Vector<Vector3> &r_ju
 
 	for (uint32_t e = 0; e < md.jump_edges.size(); e++) {
 		const NavPhysics::CompactMesh::JumpEdge &je = md.jump_edges[e];
-		Vector3 cent = NPHelper::np_fpoint3_to_vector3(mesh->fixed_point_to_float(mesh->get_wall_center(je.from_edge_id)));
+		Vector3 cent = NPHelper::np_fpoint3_to_vector3(mesh->get_model_bound().quantized_to_local(mesh->get_wall_center(je.from_edge_id)));
 
 		for (uint32_t n = 0; n < je.num_to_edges; n++) {
 			uint32_t jump_wall_id = md.jump_link_wall_ids[je.first_to_edge + n];
-			Vector3 cent2 = NPHelper::np_fpoint3_to_vector3(mesh->fixed_point_to_float(mesh->get_wall_center(jump_wall_id)));
+			Vector3 cent2 = NPHelper::np_fpoint3_to_vector3(mesh->get_model_bound().quantized_to_local(mesh->get_wall_center(jump_wall_id)));
 
 			r_jump_links.push_back(cent);
 			r_jump_links.push_back(cent2);

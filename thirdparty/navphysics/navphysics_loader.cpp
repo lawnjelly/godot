@@ -454,8 +454,8 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBou
 		u32 ind_j = p_mesh.indices[p_first_index + j];
 		u32 ind_i = p_mesh.indices[p_first_index + i];
 
-		FPoint3 pi = p_bound.to_model_space_64(p_mesh.verts[ind_i]);
-		FPoint3 pj = p_bound.to_model_space_64(p_mesh.verts[ind_j]);
+		FPoint3 pi = p_bound.quantized_to_local_64(p_mesh.verts[ind_i]);
+		FPoint3 pj = p_bound.quantized_to_local_64(p_mesh.verts[ind_j]);
 
 		//center += pi;
 
@@ -469,7 +469,7 @@ bool Loader::_is_bake_poly_valid(const CompactMesh::Data &p_mesh, const ModelBou
 		NP_WARN_PRINT("Loader::_is_bake_poly_valid : poly with invalid normal detected.");
 		for (int i = 0; i < p_num_indices; i++) {
 			u32 ind_i = p_mesh.indices[p_first_index + i];
-			FPoint3 pi = p_bound.to_model_space_64(p_mesh.verts[ind_i]);
+			FPoint3 pi = p_bound.quantized_to_local_64(p_mesh.verts[ind_i]);
 			log(String("\t\t") + i + " : " + pi);
 		}
 		return false;
@@ -805,18 +805,20 @@ void Loader::find_extended_aabb(Mesh &r_mesh) {
 }
 
 void Loader::_calculate_extension_params(Mesh &r_mesh) {
-	const AABB &aabb = r_mesh.model_bound.aabb;
+	const ModelBound &mb = r_mesh.model_bound;
+	
+	const AABB &aabb = mb.aabb;
 	freal aabb_max_size = MAX(aabb.size.x, aabb.size.z);
 
 	// Scale the agent size in fixed point, this is for use later
 	// in extending planks.
 	if (aabb_max_size > 0) {
-		r_mesh.extension_data.agent_radius = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_radius));
-		r_mesh.extension_data.agent_height = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_height));
-		r_mesh.extension_data.agent_lip = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.exit_lip));
+		r_mesh.extension_data.agent_radius = MAX(0, mb.dist_to_quantized(r_mesh.mesh_params.agent_radius));
+		r_mesh.extension_data.agent_height = MAX(0, mb.dist_to_quantized(r_mesh.mesh_params.agent_height));
+		r_mesh.extension_data.agent_lip = MAX(0, mb.dist_to_quantized(r_mesh.mesh_params.exit_lip));
 
-		r_mesh.extension_data.agent_max_jump = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_jump));
-		r_mesh.extension_data.agent_max_drop = MAX(0, r_mesh.dist_float_to_fixed_point(r_mesh.mesh_params.agent_max_drop));
+		r_mesh.extension_data.agent_max_jump = MAX(0, mb.dist_to_quantized(r_mesh.mesh_params.agent_max_jump));
+		r_mesh.extension_data.agent_max_drop = MAX(0, mb.dist_to_quantized(r_mesh.mesh_params.agent_max_drop));
 	} else {
 		log("WARNING: NavMesh AABB dimension is zero, agent radius cannot be calculated.");
 	}
@@ -836,11 +838,11 @@ void Loader::bake_derive_float_verts(Mesh &r_dest) {
 	NP_DEV_ASSERT(r_dest.model_bound.aabb.size != FPoint3());
 
 	for (u32 i = 0; i < num_floor_verts; i++) {
-		r_dest.floor.fverts3[i] = r_dest.model_bound.to_model_space_64(r_dest.get_vert(i));
+		r_dest.floor.fverts3[i] = r_dest.model_bound.quantized_to_local_64(r_dest.get_vert(i));
 	}
 
 	for (u32 i = 0; i < num_ceiling_verts; i++) {
-		r_dest.ceiling.fverts3[i] = r_dest.model_bound.to_model_space_64(r_dest.get_vert(i, true));
+		r_dest.ceiling.fverts3[i] = r_dest.model_bound.quantized_to_local_64(r_dest.get_vert(i, true));
 	}
 }
 
@@ -893,7 +895,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 
 	for (u32 n = 0; n < dpolys.size(); n++) {
 		Poly &dpoly = dpolys[n];
-		dpoly.center = r_dest.float_to_fixed_point(dpoly.center3);
+		dpoly.center = r_dest.model_bound.local_to_quantized(dpoly.center3);
 	}
 
 	// Print verts
@@ -1425,7 +1427,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	// Reconstruct FVerts from IVerts.
 	for (u32 n = 0; n < md.floor.num_verts; n++) {
-		verts[n] = md.bound.to_model_space_64(iverts[n]);
+		verts[n] = md.bound.quantized_to_local_64(iverts[n]);
 	}
 
 	for (u32 n = 0; n < md.floor.num_indices; n++) {
@@ -1460,7 +1462,7 @@ bool Loader::load_raw_data(const uint8_t *p_data, uint32_t p_num_bytes, Mesh &r_
 
 	// Reconstruct FVerts from IVerts.
 	for (u32 n = 0; n < md.ceiling.num_verts; n++) {
-		ceil_verts[n] = md.bound.to_model_space_64(ceil_iverts[n]);
+		ceil_verts[n] = md.bound.quantized_to_local_64(ceil_iverts[n]);
 	}
 
 	for (u32 n = 0; n < md.ceiling.num_indices; n++) {

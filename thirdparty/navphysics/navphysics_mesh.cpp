@@ -2320,12 +2320,12 @@ i32 Mesh::find_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_c
 	//height = (height - model_bound.aabb.position.y) * model_bound.quantize_scale_64;
 	//return Math::round32(height);
 
-	i32 h = model_bound.height_to_integer_space(height);
+	i32 h = model_bound.local_height_to_quantized(height);
 	return h;
 }
 
 freal Mesh::find_float_height_on_poly_plane(u32 p_poly_id, const IPoint2 &p_pt, bool p_ceiling) const {
-	FPoint2 pt = fixed_point2_to_float2(p_pt);
+	FPoint2 pt = model_bound.quantized_to_local(p_pt);
 
 	NP_DEV_ASSERT(p_poly_id != UINT32_MAX);
 

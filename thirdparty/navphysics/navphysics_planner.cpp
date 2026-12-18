@@ -133,8 +133,8 @@ bool Planner::construct_portal_path(const Mesh &p_mesh, const StackVector<Funnel
 		}
 
 		// Calc 3D coords.
-		dl.local_pos3 = p_mesh.fixed_point2_to_float(dl.local_pos);
-		dr.local_pos3 = p_mesh.fixed_point2_to_float(dr.local_pos);
+		dl.local_pos3 = p_mesh.model_bound.quantized_to_local3(dl.local_pos);
+		dr.local_pos3 = p_mesh.model_bound.quantized_to_local3(dr.local_pos);
 
 		dl.local_pos3.y = p_mesh.find_float_height_on_poly_plane(sw.poly_id, dl.local_pos);
 		dr.local_pos3.y = p_mesh.find_float_height_on_poly_plane(sw.poly_id, dr.local_pos);

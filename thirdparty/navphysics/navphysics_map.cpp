@@ -679,7 +679,7 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 			//			agent.fpos3 = mesh_instance.get_transform().xform(agent.fpos3);
 			//			NP_DEV_ASSERT(agent.fpos3.isfinite());
 			mesh_instance.refresh_agent_world_space_position(agent, false);
-			r_result.impulse_mesh_space = mesh_instance.get_mesh().dist_fixed_point_to_float(agent.get_velocity());
+			r_result.impulse_mesh_space = mesh_instance.get_mesh().get_model_bound().quantized_to_dist(agent.get_velocity());
 			r_result.impulse_world_space = mesh_instance.velocity_local_to_world_space(r_result.impulse_mesh_space);
 		}
 		// Changing mesh instance?
