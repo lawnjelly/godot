@@ -9,6 +9,8 @@
 namespace NavPhysics {
 
 class RawLoader {
+	static void _read_bytes(const u8 **pp_data, void *r_dest, u32 p_num_bytes);
+
 public:
 	static bool read_u32(const u8 **pp_data, u32 &r_bytes_left, u32 &r_value);
 	static bool read_i32(const u8 **pp_data, u32 &r_bytes_left, i32 &r_value);
@@ -137,7 +139,7 @@ private:
 	void _calculate_extension_params(Mesh &r_mesh);
 	void bake_fixed_point_verts(Mesh &r_dest);
 	void bake_derive_float_verts(Mesh &r_dest);
-	
+
 	void find_links(Mesh &r_dest);
 	void find_walls(Mesh &r_dest);
 	void find_extended_aabb(Mesh &r_mesh);

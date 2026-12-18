@@ -29,16 +29,18 @@ static const WallConnDesc g_wall_conn_descs[(u32)WallConnectionType::WALL_CONN_M
 };
 } // namespace
 
+void RawLoader::_read_bytes(const u8 **pp_data, void *r_dest, u32 p_num_bytes) {
+	// Handle big / little endian NYI.
+	memcpy(r_dest, *pp_data, p_num_bytes);
+	*pp_data += p_num_bytes;
+}
+
 bool RawLoader::read_u32(const u8 **pp_data, u32 &r_bytes_left, u32 &r_value) {
 	if (r_bytes_left < 4) {
 		log("RawLoader failed to read u32.");
 		return false;
 	}
-
-	const u32 *pval = (const u32 *)*pp_data;
-	// Big / little endian?
-	r_value = *pval;
-	*pp_data += 4;
+	_read_bytes(pp_data, &r_value, 4);
 	r_bytes_left -= 4;
 	return true;
 }
@@ -48,10 +50,7 @@ bool RawLoader::read_i32(const u8 **pp_data, u32 &r_bytes_left, i32 &r_value) {
 		log("RawLoader failed to read i32.");
 		return false;
 	}
-	const i32 *pval = (const i32 *)*pp_data;
-	// Big / little endian?
-	r_value = *pval;
-	*pp_data += 4;
+	_read_bytes(pp_data, &r_value, 4);
 	r_bytes_left -= 4;
 	return true;
 }
@@ -61,11 +60,7 @@ bool RawLoader::read_f32(const u8 **pp_data, u32 &r_bytes_left, f32 &r_value) {
 		log("RawLoader failed to read f32.");
 		return false;
 	}
-
-	const f32 *pval = (const f32 *)*pp_data;
-	// Big / little endian?
-	r_value = *pval;
-	*pp_data += 4;
+	_read_bytes(pp_data, &r_value, 4);
 	r_bytes_left -= 4;
 	return true;
 }
@@ -76,10 +71,7 @@ bool RawLoader::read_f64(const u8 **pp_data, u32 &r_bytes_left, f64 &r_value) {
 		return false;
 	}
 
-	const f64 *pval = (const f64 *)*pp_data;
-	// Big / little endian?
-	r_value = *pval;
-	*pp_data += 8;
+	_read_bytes(pp_data, &r_value, 8);
 	r_bytes_left -= 8;
 	return true;
 }
@@ -810,7 +802,7 @@ void Loader::find_extended_aabb(Mesh &r_mesh) {
 
 void Loader::_calculate_extension_params(Mesh &r_mesh) {
 	const ModelBound &mb = r_mesh.model_bound;
-	
+
 	const AABB &aabb = mb.aabb;
 	freal aabb_max_size = MAX(aabb.size.x, aabb.size.z);
 
@@ -997,7 +989,7 @@ void Loader::find_links(Mesh &r_dest) {
 void Loader::find_walls(Mesh &r_dest) {
 	u32 num_walls = r_dest.get_num_links();
 	r_dest._walls.resize(num_walls);
-	
+
 	for (u32 w = 0; w < num_walls; w++) {
 		u32 ind_a = r_dest.get_ind(w);
 		u32 ind_b = r_dest.get_ind_next(w);
