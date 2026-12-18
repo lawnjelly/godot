@@ -498,7 +498,7 @@ bool Map::jump_to_new_mesh(Agent &r_agent, const FPoint3 &p_world_pos, u32 p_ign
 
 		u32 fit = best_fit;
 
-		mesh_instance.find_agent_jump_fit(r_agent, p_jump_data, poly_id, max_step_up, max_drop, fit);
+		mesh_instance.find_agent_external_jump_fit(r_agent, p_jump_data, poly_id, max_step_up, max_drop, fit);
 
 
 		if (fit < best_fit) {

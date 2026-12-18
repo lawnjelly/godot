@@ -993,11 +993,8 @@ void Loader::find_links(Mesh &r_dest) {
 void Loader::find_walls(Mesh &r_dest) {
 	u32 num_walls = r_dest.get_num_links();
 	r_dest._walls.resize(num_walls);
-	r_dest._walls.fill(Wall());
+	
 	for (u32 w = 0; w < num_walls; w++) {
-		// if (!r_dest.is_hard_wall(w)) {
-		// continue;
-		// }
 		u32 ind_a = r_dest.get_ind(w);
 		u32 ind_b = r_dest.get_ind_next(w);
 		Wall &wall = r_dest._walls[w];

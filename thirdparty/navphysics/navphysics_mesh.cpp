@@ -111,7 +111,7 @@ bool Mesh::_agent_enter_poly(u32 p_old_poly_id, u32 p_new_poly_id, bool p_force_
 }
 */
 
-u32 Mesh::find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const {
+u32 Mesh::find_best_external_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const {
 	// Special case, not moving.
 	u64 local_vel_length_sq = p_jl.vel_local.xz().length_squared();
 	if (!local_vel_length_sq) {

@@ -77,15 +77,22 @@ public:
 struct Wall {
 	u32 get_swapped_vert_a() const { return verts_swapped ? vert_b : vert_a; }
 	u32 get_swapped_vert_b() const { return verts_swapped ? vert_a : vert_b; }
+	
+	// Important.
+	// vert_a and vert_b are derived from the two indices of the wall.
+	// However, if index a > index_b these vertices are swapped,
+	// the wall_vec is swapped, and verts_swapped is set to true.
+	// However, normal is NOT swapped.
 	u32 vert_a = UINT32_MAX;
 	u32 vert_b = UINT32_MAX;
-	bool verts_swapped = false;
 	u32 prev_wall = UINT32_MAX;
 	u32 next_wall = UINT32_MAX;
 	IPoint2 wall_vec;
 	IPoint2 normal;
 	u32 poly_id = UINT32_MAX;
 	u32 jump_info_id = UINT32_MAX;
+	bool verts_swapped = false;
+	
 	bool has_vert(u32 p_vert_id) const {
 		return (vert_a == p_vert_id) || (vert_b == p_vert_id);
 	}

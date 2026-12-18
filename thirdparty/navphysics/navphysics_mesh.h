@@ -137,7 +137,7 @@ class Mesh {
 	ModelBound model_bound;
 
 	TVector<u32> _links;
-	TVector<Wall> _walls;
+	Vector<Wall> _walls;
 	Vector<PolyExtra> _polys_extra;
 
 	Vector<Narrowing> _narrowings;
@@ -610,7 +610,7 @@ public:
 
 	bool try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from, const IPoint2 &p_to, i32 p_ceiling_height, IPoint2 &r_agent_velocity) const;
 	u32 find_best_poly_within(const IPoint3 &p_pt, i32 p_max_drop, i32 p_max_step_up, u32 *r_goodness_of_fit = nullptr) const;
-	u32 find_best_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const;
+	u32 find_best_external_jump_poly_within(const Agent &p_agent, const JumpFinderDataLocal &p_jl, i32 p_max_drop, i32 p_max_step_up, u32 &r_goodness_of_fit) const;
 
 	bool find_best_poly_within_last_ditch_FINAL(Agent &r_agent, const FPoint3 &p_pt_local, const IPoint2 &p_pt2) const;
 

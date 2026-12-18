@@ -310,7 +310,7 @@ void MeshInstance::_set_transform(const Transform &p_xform, const Transform &p_x
 	_transform_identity = p_is_identity;
 }
 
-void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_jump_data, u32 &r_best_poly_id, freal p_max_step_up_local_space, freal p_max_drop_local_space, u32 &r_best_fit_so_far) const {
+void MeshInstance::find_agent_external_jump_fit(Agent &r_agent, const JumpFinderData &p_jump_data, u32 &r_best_poly_id, freal p_max_step_up_local_space, freal p_max_drop_local_space, u32 &r_best_fit_so_far) const {
 	// Drop and step up should be in local units, rather than world space.
 	i32 max_drop_fixed_point = Math::round32(p_max_drop_local_space * _scale_local_space_to_local_fixed_point);
 	i32 max_step_up_fixed_point = Math::round32(p_max_step_up_local_space * _scale_local_space_to_local_fixed_point);
@@ -383,7 +383,7 @@ void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_j
 	// and therefore that the up vectors of both meshes are somewhat aligned.
 	// If the two meshes are at 90 degrees, and the velocity is _straight down_ into the new mesh,
 	// no wall may be crossed, and this will return UINT32_MAX, so we need to try the slower backup path.
-	r_best_poly_id = mesh.find_best_jump_poly_within(r_agent, jl, max_drop_fixed_point, max_step_up_fixed_point, r_best_fit_so_far);
+	r_best_poly_id = mesh.find_best_external_jump_poly_within(r_agent, jl, max_drop_fixed_point, max_step_up_fixed_point, r_best_fit_so_far);
 
 	if (r_best_poly_id == UINT32_MAX) {
 		IPoint3 to_local = ((jl.to_local - jl.from_local) / 2) + jl.from_local;
