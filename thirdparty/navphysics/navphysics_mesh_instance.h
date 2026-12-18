@@ -36,7 +36,7 @@ class MeshInstance {
 	// unit to fixed point units change.
 	// We keep track of this to allow fast translation of e.g. step_up / step_down params.
 	// Note that this assumes uniform scaling in MeshInstances, things will likely break with non-uniform scale.
-	freal _scale_world_space_to_local_fixed_point = 1;
+	freal _scale_local_space_to_local_fixed_point = 1;
 	//freal _scale_world_space_to_local = 1;
 	
 	u32 _id = UINT32_MAX;
@@ -72,7 +72,7 @@ public:
 	u32 get_id() const {return _handle.to_id();}
 	
 	const FPoint3 &get_gravity_local_space() const {return _gravity_local_space;}
-	freal get_scale_world_space_to_local_fixed_point() const {return _scale_world_space_to_local_fixed_point;}
+	freal get_scale_world_space_to_local_fixed_point() const {return _scale_local_space_to_local_fixed_point;}
 
 	bool _iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r_move_info, freal &r_distance);
 	void prepare_agent_for_this_mesh_instance(Agent &r_agent) const;

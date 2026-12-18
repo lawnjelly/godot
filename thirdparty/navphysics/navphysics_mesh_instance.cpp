@@ -127,7 +127,7 @@ void MeshInstance::block_update(Block &p_block) {
 	LocalPoint3 &pt = p_block.data.local_point;
 
 	// Find the polygon.
-	pt.poly_id = mesh.find_best_poly_within(pt.pos, 10.0f * _scale_world_space_to_local_fixed_point, 0.5f * _scale_world_space_to_local_fixed_point);
+	pt.poly_id = mesh.find_best_poly_within(pt.pos, 10.0f * _scale_local_space_to_local_fixed_point, 0.5f * _scale_local_space_to_local_fixed_point);
 
 	print_line(String("Best polygon is ") + itos(pt.poly_id));
 
@@ -235,7 +235,7 @@ void MeshInstance::poi_set_position(POI &p_poi, const FPoint3 &p_pt_world) {
 	p_poi.local_point.pos = world_space_to_local_fixed_point(mesh, p_pt_world);
 
 	// Find the polygon.
-	p_poi.local_point.poly_id = mesh.find_best_poly_within(p_poi.local_point.pos, 10.0f * _scale_world_space_to_local_fixed_point, 0.5f * _scale_world_space_to_local_fixed_point);
+	p_poi.local_point.poly_id = mesh.find_best_poly_within(p_poi.local_point.pos, 10.0f * _scale_local_space_to_local_fixed_point, 0.5f * _scale_local_space_to_local_fixed_point);
 
 	print_line(String("Best polygon is ") + itos(p_poi.local_point.poly_id));
 }
@@ -294,7 +294,7 @@ void MeshInstance::_refresh_gravity() {
 
 	// Also refresh general scaling while we are at it.
 	//_scale_world_space_to_local = l;
-	_scale_world_space_to_local_fixed_point = mesh.dist_float_to_fixed_point(l);
+	_scale_local_space_to_local_fixed_point = mesh.dist_float_to_fixed_point(l);
 
 	if (_is_gravity_local_space) {
 		_gravity_local_space = FPoint3(0, -l, 0);
@@ -310,11 +310,11 @@ void MeshInstance::_set_transform(const Transform &p_xform, const Transform &p_x
 	_transform_identity = p_is_identity;
 }
 
-void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_jump_data, u32 &r_best_poly_id, freal p_max_step_up, freal p_max_drop, u32 &r_best_fit_so_far) const {
+void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_jump_data, u32 &r_best_poly_id, freal p_max_step_up_local_space, freal p_max_drop_local_space, u32 &r_best_fit_so_far) const {
 	// Drop and step up should be in local units, rather than world space.
-	p_max_drop *= _scale_world_space_to_local_fixed_point;
-	p_max_step_up *= _scale_world_space_to_local_fixed_point;
-
+	i32 max_drop_fixed_point = Math::round32(p_max_drop_local_space * _scale_local_space_to_local_fixed_point);
+	i32 max_step_up_fixed_point = Math::round32(p_max_step_up_local_space * _scale_local_space_to_local_fixed_point);
+	
 	JumpFinderDataLocal jl;
 
 	r_best_poly_id = UINT32_MAX;
@@ -356,8 +356,8 @@ void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_j
 
 	// Include step up.
 	AABB aabb = mesh._extended_aabb;
-	aabb.position.y -= p_max_step_up;
-	aabb.size.y += p_max_step_up;
+	aabb.position.y -= p_max_step_up_local_space;
+	aabb.size.y += p_max_step_up_local_space;
 
 	AABB aabb_jump;
 	aabb_jump.position = jl.pt_from_local;
@@ -372,18 +372,18 @@ void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_j
 	NP_LLOG(String("\tfind_agent_jump_fit ipos ") + jl.pt_from_local + " to " + jl.pt_far_local);
 
 	// Calculate a bonus ALLOWED drop of whatever jump height the agent currently has.
-	freal jump_height = r_agent.get_height() - r_agent.floor_height;
-	p_max_drop += jump_height;
+	i32 jump_height = r_agent.get_height() - r_agent.floor_height;
+	max_drop_fixed_point += jump_height;
 
 	// Convert max drop and max step up to FP.
-	i32 max_step_up = mesh.dist_float_to_fixed_point(p_max_step_up);
-	i32 max_drop = mesh.dist_float_to_fixed_point(p_max_drop);
+	//i32 max_step_up = mesh.dist_float_to_fixed_point(p_max_step_up_local_space);
+	//i32 max_drop = mesh.dist_float_to_fixed_point(p_max_drop_local_space);
 
 	// Note that this routine is an optimized one that relies on the velocity crossing a poly wall,
 	// and therefore that the up vectors of both meshes are somewhat aligned.
 	// If the two meshes are at 90 degrees, and the velocity is _straight down_ into the new mesh,
 	// no wall may be crossed, and this will return UINT32_MAX, so we need to try the slower backup path.
-	r_best_poly_id = mesh.find_best_jump_poly_within(r_agent, jl, max_drop, max_step_up, r_best_fit_so_far);
+	r_best_poly_id = mesh.find_best_jump_poly_within(r_agent, jl, max_drop_fixed_point, max_step_up_fixed_point, r_best_fit_so_far);
 
 	if (r_best_poly_id == UINT32_MAX) {
 		IPoint3 to_local = ((jl.to_local - jl.from_local) / 2) + jl.from_local;
@@ -391,13 +391,13 @@ void MeshInstance::find_agent_jump_fit(Agent &r_agent, const JumpFinderData &p_j
 
 		// If the external links fail, try teleporting directly into the new mesh.
 		u32 fit = 0;
-		r_best_poly_id = mesh.find_best_poly_within(to_local, p_max_drop, p_max_step_up, &fit);
+		r_best_poly_id = mesh.find_best_poly_within(to_local, max_drop_fixed_point, max_step_up_fixed_point, &fit);
 
 		// If the to position failed, try the from.
 		if (r_best_poly_id == UINT32_MAX) {
 			to_local = jl.from_local;
 			to_world = p_jump_data.pt_from_world;
-			r_best_poly_id = mesh.find_best_poly_within(to_local, p_max_drop, p_max_step_up, &fit);
+			r_best_poly_id = mesh.find_best_poly_within(to_local, max_drop_fixed_point, max_step_up_fixed_point, &fit);
 		}
 
 		// If we teleport directly into the new mesh, we must be on a poly.
@@ -509,8 +509,8 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	u32 fit = UINT32_MAX;
 
 	// Drop and step up should be in local units, rather than world space.
-	p_max_drop *= _scale_world_space_to_local_fixed_point;
-	p_max_step_up *= _scale_world_space_to_local_fixed_point;
+	p_max_drop *= _scale_local_space_to_local_fixed_point;
+	p_max_step_up *= _scale_local_space_to_local_fixed_point;
 
 	r_best_poly_id = mesh.find_best_poly_within(ipos, p_max_drop, p_max_step_up, &fit);
 
