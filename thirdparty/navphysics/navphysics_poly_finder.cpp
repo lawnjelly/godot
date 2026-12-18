@@ -169,8 +169,8 @@ void PolyFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 
 	IPoint2 begin = rect.position;
 	begin /= (i32)_cell_size;
-
-	if ((begin.x >= _width_cells) || (begin.y >= _height_cells)) {
+	
+	if ((begin.x >= (i32) _width_cells) || (begin.y >= (i32) _height_cells)) {
 		return;
 	}
 
