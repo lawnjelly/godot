@@ -44,7 +44,16 @@ void Agent::set_jump_velocity(i32 p_vel) {
 void Agent::set_velocity(const IPoint3 &p_vel) {
 	if (p_vel != vel) {
 		NP_AGENT_LOG("set_vel " + (p_vel / 1000));
-		vel = p_vel;
+
+		// Cap velocity, take care of bugs.
+		constexpr u64 max_vel_sq = ((u64)NAVPHYSICS_MESH_FP_RANGE / 4) * ((u64)NAVPHYSICS_MESH_FP_RANGE / 4);
+		if (vel.length_squared() < max_vel_sq) {
+			vel = p_vel;
+		} else {
+			// Something went wrong here.
+			vel.zero();
+			NP_WARN_PRINT_ONCE("Excessive velocity detected, recovering.");
+		}
 	}
 }
 
@@ -196,7 +205,7 @@ void Agent::iterate_jump_after(const MeshInstance &p_mesh_instance, const i32 *p
 			// Agent gravity in world space.
 			// MeshInstance gravity determines direction and scales from world space to local integer space.
 			g *= gravity;
-			
+
 			add_velocity(IPoint3::round_from(g));
 
 			// Have we hit the ceiling?
