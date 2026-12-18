@@ -978,6 +978,8 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 				} else {
 					// we have left the wall
 					p_hug_wall_id = wall.next_wall;
+					NP_DEV_ASSERT(p_hug_wall_id != UINT32_MAX);
+					
 					// remaining velocity
 					p_vel = to - wall_end;
 
@@ -985,6 +987,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 					if (is_link_external(p_hug_wall_id)) {
 						NP_LLOG(String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
 						p_hug_wall_id = UINT32_MAX;
+						p_from = wall_end;
 					} else {
 						const Wall &next_wall = get_wall(p_hug_wall_id);
 						return recursive_move(p_depth + 1, wall_end, p_vel, next_wall.poly_id, p_poly_from_id, p_hug_wall_id, r_info);
@@ -1001,12 +1004,15 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 				} else {
 					// we have left the wall
 					p_hug_wall_id = wall.prev_wall;
+					NP_DEV_ASSERT(p_hug_wall_id != UINT32_MAX);
+					
 					// remaining velocity
 					p_vel = to - wall_start;
 					// special case, we are moving onto a connection
 					if (is_link_external(p_hug_wall_id)) {
 						NP_LLOG(String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
 						p_hug_wall_id = UINT32_MAX;
+						p_from = wall_start;
 					} else {
 						const Wall &next_wall = get_wall(p_hug_wall_id);
 						return recursive_move(p_depth + 1, wall_start, p_vel, next_wall.poly_id, p_poly_from_id, p_hug_wall_id, r_info);
