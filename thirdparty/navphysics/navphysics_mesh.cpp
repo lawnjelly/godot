@@ -399,7 +399,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 	u64 best_dist = UINT64_MAX;
 
 	IPoint2 best_hit;
-	//i32 best_poly_height = 0;
+	i32 best_poly_height = 0;
 
 	// Check each jump wall.
 	for (u32 n = 0; n < j.num_jump_walls; n++) {
@@ -433,8 +433,8 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 		if (poly_height < p_ceiling_height) {
 			continue;
 		}
-
-		if (poly_height > agent_height) {
+		
+		if (poly_height > (agent_height + r_agent.get_fp_data().max_step_up)) {
 			continue;
 		}
 
@@ -444,7 +444,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 		if (on_poly) {
 			best_poly = w.poly_id;
 			best_dist = 0;
-			//best_poly_height = poly_height;
+			best_poly_height = poly_height;
 			best_wall_id = UINT32_MAX;
 			break;
 		} else {
@@ -454,7 +454,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				best_poly = w.poly_id;
 				best_hit = pt_hit;
 				best_wall_id = wall_id;
-				//best_poly_height = poly_height;
+				best_poly_height = poly_height;
 			}
 		}
 	}
@@ -474,7 +474,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 			*/
 
 			//log(String("\tCROSSED from poly_id ") + current_poly_id + " to poly_id " + best_poly + " at wall_id " + best_wall_id + ", best_hit " + best_hit);
-
+			
 			if (best_dist < existing_velocity_length_sq) {
 				// Let's place the agent directly on the crossing wall.
 				r_agent.set_2d_pos(best_hit);
@@ -499,6 +499,14 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				// We are within a ceiling area, but not yet hitting a platform poly.
 				// We are going to bodge it, turn off grounding, and allow the agent to pass.
 				r_agent.force_off_floor(false);
+				
+				// NEW!
+				// We need to step up the agent to be ABOVE the poly if we are just below, so
+				// as not to get snagged on the ceiling of platforms.
+				if (agent_height < best_poly_height)
+				{
+					r_agent.set_height(best_poly_height);
+				}
 			}
 		}
 		if (r_agent.is_on_floor() || r_agent.get_jump_velocity() <= 0) {
@@ -1102,7 +1110,9 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 	// on the next recursive move (shares the code path with
 	// wall sliding, but will leave the wall slide on the next
 	// recurse).
-	bounce_on_wall(wall_id, p_vel, r_info.momentum);
+	if (r_info.agent->wall_bounce > 0) {
+		bounce_on_wall(wall_id, p_vel, r_info.momentum);
+	}
 
 	return recursive_move(p_depth + 1, pt_intersect, p_vel, p_poly_id, p_poly_from_id, p_hug_wall_id, r_info);
 }

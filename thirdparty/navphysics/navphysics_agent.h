@@ -101,7 +101,6 @@ private:
 		FPoint3 pending_jump_world;
 		freal max_step_up = 0.5;
 		freal max_drop_down = 1.0;
-		
 	} data;
 	
 	struct FPData
@@ -246,7 +245,9 @@ public:
 	// Modifiers
 	freal uphill_modifier = 0;
 	freal downhill_modifier = 0;
-
+	freal wall_bounce = 0;
+	
+	
 	// Height is the physical height of the agent,
 	// whereas agent_height is the height above the ground.
 	freal collision_radius = 1.0;
