@@ -9,6 +9,7 @@
 namespace NavPhysics {
 
 class HashTable_IPoint3;
+class HashTable_Wall;
 
 class RawLoader {
 	static void _read_bytes(const u8 **pp_data, void *r_dest, u32 p_num_bytes);
@@ -152,7 +153,10 @@ private:
 	void _get_poly_points(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling, Vector<IPoint3> &r_pts, Vector<FPoint3> &r_pts3) const;
 
 	void find_index_nexts(Mesh &r_dest);
-	u32 find_linked_poly(Mesh &r_dest, u32 p_poly_from, u32 p_ind_a, u32 p_ind_b, u32 &r_linked_poly) const;
+	// u32 find_linked_poly(Mesh &r_dest, u32 p_poly_from, u32 p_ind_a, u32 p_ind_b, u32 &r_linked_poly) const;
+	
+	u32 find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u32 p_ind_a, u32 p_ind_b) const;
+	
 	void wall_add_neighbour_wall(Mesh &r_dest, u32 p_a, u32 p_b);
 
 	// Temp data for polys used while finding narrowings

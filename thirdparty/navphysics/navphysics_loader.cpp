@@ -908,8 +908,26 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	NP_LLOG(r_dest.verts_to_string());
 }
 
+u32 Loader::find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u32 p_ind_a, u32 p_ind_b) const
+{
+	// Note this doesn't deal with non-manifold edges.
+	u32 link_wall_id = r_hashtable.find(p_ind_a, p_ind_b);
+	if (link_wall_id != UINT32_MAX)
+	{
+		return link_wall_id;
+	}
+	
+	// Not in the hash table yet, add to it.
+	r_hashtable.add(p_ind_a, p_ind_b, p_wall_id_from);
+	return UINT32_MAX;
+}
+
+
+#if 0
 // returns linked wall or -1
 u32 Loader::find_linked_poly(Mesh &r_dest, u32 p_poly_from, u32 p_ind_a, u32 p_ind_b, u32 &r_linked_poly) const {
+	
+	
 	for (u32 pb = p_poly_from + 1; pb < r_dest.get_num_polys(); pb++) {
 		const Poly &poly_b = r_dest.get_poly(pb);
 		if (poly_b.num_inds < 3) {
@@ -944,37 +962,81 @@ u32 Loader::find_linked_poly(Mesh &r_dest, u32 p_poly_from, u32 p_ind_a, u32 p_i
 	// not found, no link poly, edge of navmesh
 	return UINT32_MAX;
 }
+#endif
 
 void Loader::find_links(Mesh &r_dest) {
-	TVector<uint32_t> &links = r_dest._links;
+	Vector<u32> &links = r_dest._links;
 	links.resize(r_dest.get_num_inds());
-	//links.fill(UINT32_MAX);
 	links.fill((u32)LinkFlags::LINK_FLAG_HARD);
-	for (uint32_t pa = 0; pa < r_dest.get_num_polys(); pa++) {
+	
+	// First pre-find the poly ids for each wall.
+	Vector<u32> wall_poly_ids;
+	wall_poly_ids.resize(r_dest.get_num_inds());
+	wall_poly_ids.fill(UINT32_MAX);
+	
+	for (u32 p = 0; p < r_dest.get_num_polys(); p++) {
+		const Poly &poly = r_dest.get_poly(p);
+		if (poly.num_inds < 3) {
+			continue;
+		}
+		for (u32 w = 0; w < poly.num_inds; w++) {
+			u32 wall_id = poly.first_ind + w;
+			wall_poly_ids[wall_id] = p;
+		}
+	}
+	
+	// Now link the walls.	
+	HashTable_Wall hashtable;
+	
+	for (u32 pa = 0; pa < r_dest.get_num_polys(); pa++) {
 		const Poly &poly_a = r_dest.get_poly(pa);
 		if (poly_a.num_inds < 3) {
 			// This isn't really a poly, and we can't find links
 			continue;
 		}
-		for (uint32_t wa = 0; wa < poly_a.num_inds; wa++) {
-			uint32_t wall_id_a = poly_a.first_ind + wa;
-			uint32_t wall_id_b = poly_a.first_ind + ((wa + 1) % poly_a.num_inds);
-			uint32_t ind_a = r_dest.get_ind(wall_id_a);
-			uint32_t ind_b = r_dest.get_ind(wall_id_b);
+		for (u32 wa = 0; wa < poly_a.num_inds; wa++) {
+			u32 wall_id_a = poly_a.first_ind + wa;
+			u32 wall_id_b = poly_a.first_ind + ((wa + 1) % poly_a.num_inds);
+			u32 ind_a = r_dest.get_ind(wall_id_a);
+			u32 ind_b = r_dest.get_ind(wall_id_b);
+			
 			// find links with a and b
-			uint32_t linked_poly = 0;
-			uint32_t linked_wall = find_linked_poly(r_dest, pa, ind_a, ind_b, linked_poly);
-			//var link_poly_id : int = find_linked_poly(pa, ind_a, ind_b)
+			u32 linked_wall = find_linked_wall(hashtable, wall_id_a, ind_a, ind_b);
+			
+			if (linked_wall != UINT32_MAX)
+			{
+				u32 other_poly_id = wall_poly_ids[linked_wall];
+				NP_DEV_ASSERT(other_poly_id != UINT32_MAX);
+				
+				links[wall_id_a] = other_poly_id;
+				links[linked_wall] = pa;
+			}
+		}
+	}
+
+#if 0
+	for (u32 pa = 0; pa < r_dest.get_num_polys(); pa++) {
+		const Poly &poly_a = r_dest.get_poly(pa);
+		if (poly_a.num_inds < 3) {
+			// This isn't really a poly, and we can't find links
+			continue;
+		}
+		for (u32 wa = 0; wa < poly_a.num_inds; wa++) {
+			u32 wall_id_a = poly_a.first_ind + wa;
+			u32 wall_id_b = poly_a.first_ind + ((wa + 1) % poly_a.num_inds);
+			u32 ind_a = r_dest.get_ind(wall_id_a);
+			u32 ind_b = r_dest.get_ind(wall_id_b);
+			// find links with a and b
+			u32 linked_poly = 0;
+			u32 linked_wall = find_linked_poly(hashtable, r_dest, pa, ind_a, ind_b, linked_poly);
+			
 			if (linked_wall != UINT32_MAX) {
 				links[wall_id_a] = linked_poly;
 				links[linked_wall] = pa;
-				// links.set(wall_id_a, ret[1])
-				// links.set(ret[0], pa)
 			}
-			// swap
-			//ind_a = ind_b
 		}
 	}
+#endif
 
 	// Print links
 	NP_LLOG("Links:");

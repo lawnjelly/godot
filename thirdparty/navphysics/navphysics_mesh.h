@@ -136,7 +136,7 @@ class Mesh {
 
 	ModelBound model_bound;
 
-	TVector<u32> _links;
+	Vector<u32> _links;
 	Vector<Wall> _walls;
 	Vector<PolyExtra> _polys_extra;
 
