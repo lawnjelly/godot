@@ -908,20 +908,17 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	NP_LLOG(r_dest.verts_to_string());
 }
 
-u32 Loader::find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u32 p_ind_a, u32 p_ind_b) const
-{
+u32 Loader::find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u32 p_ind_a, u32 p_ind_b) const {
 	// Note this doesn't deal with non-manifold edges.
 	u32 link_wall_id = r_hashtable.find(p_ind_a, p_ind_b);
-	if (link_wall_id != UINT32_MAX)
-	{
+	if (link_wall_id != UINT32_MAX) {
 		return link_wall_id;
 	}
-	
+
 	// Not in the hash table yet, add to it.
 	r_hashtable.add(p_ind_a, p_ind_b, p_wall_id_from);
 	return UINT32_MAX;
 }
-
 
 #if 0
 // returns linked wall or -1
@@ -968,12 +965,12 @@ void Loader::find_links(Mesh &r_dest) {
 	Vector<u32> &links = r_dest._links;
 	links.resize(r_dest.get_num_inds());
 	links.fill((u32)LinkFlags::LINK_FLAG_HARD);
-	
+
 	// First pre-find the poly ids for each wall.
 	Vector<u32> wall_poly_ids;
 	wall_poly_ids.resize(r_dest.get_num_inds());
 	wall_poly_ids.fill(UINT32_MAX);
-	
+
 	for (u32 p = 0; p < r_dest.get_num_polys(); p++) {
 		const Poly &poly = r_dest.get_poly(p);
 		if (poly.num_inds < 3) {
@@ -984,10 +981,10 @@ void Loader::find_links(Mesh &r_dest) {
 			wall_poly_ids[wall_id] = p;
 		}
 	}
-	
-	// Now link the walls.	
+
+	// Now link the walls.
 	HashTable_Wall hashtable;
-	
+
 	for (u32 pa = 0; pa < r_dest.get_num_polys(); pa++) {
 		const Poly &poly_a = r_dest.get_poly(pa);
 		if (poly_a.num_inds < 3) {
@@ -999,15 +996,14 @@ void Loader::find_links(Mesh &r_dest) {
 			u32 wall_id_b = poly_a.first_ind + ((wa + 1) % poly_a.num_inds);
 			u32 ind_a = r_dest.get_ind(wall_id_a);
 			u32 ind_b = r_dest.get_ind(wall_id_b);
-			
+
 			// find links with a and b
 			u32 linked_wall = find_linked_wall(hashtable, wall_id_a, ind_a, ind_b);
-			
-			if (linked_wall != UINT32_MAX)
-			{
+
+			if (linked_wall != UINT32_MAX) {
 				u32 other_poly_id = wall_poly_ids[linked_wall];
 				NP_DEV_ASSERT(other_poly_id != UINT32_MAX);
-				
+
 				links[wall_id_a] = other_poly_id;
 				links[linked_wall] = pa;
 			}
@@ -1096,6 +1092,30 @@ void Loader::find_walls(Mesh &r_dest) {
 		}
 	}
 	// Now find previous and next walls
+	// vertex_id, wall_id
+	std::unordered_multimap<u32, u32> table;
+	for (u32 w = 0; w < num_walls; w++) {
+		if (!r_dest.is_link_hard(w)) {
+			continue;
+		}
+		const Wall &wall = r_dest.get_wall(w);
+
+		auto range = table.equal_range(wall.vert_a);
+		for (auto it = range.first; it != range.second; ++it) {
+			wall_add_neighbour_wall(r_dest, w, it->second);
+		}
+
+		range = table.equal_range(wall.vert_b);
+		for (auto it = range.first; it != range.second; ++it) {
+			wall_add_neighbour_wall(r_dest, w, it->second);
+		}
+
+		// Associate this wall_id with both the vertices.
+		table.emplace(wall.vert_a, w);
+		table.emplace(wall.vert_b, w);
+	}
+
+#if 0
 	for (u32 wa = 0; wa < num_walls; wa++) {
 		if (!r_dest.is_link_hard(wa)) {
 			continue;
@@ -1114,6 +1134,7 @@ void Loader::find_walls(Mesh &r_dest) {
 			}
 		} // for wb
 	} // for wa
+#endif
 
 	// Print links
 	NP_LLOG("Walls:");
