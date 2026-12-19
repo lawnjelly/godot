@@ -404,6 +404,16 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 	// Check each jump wall.
 	for (u32 n = 0; n < j.num_jump_walls; n++) {
 		u32 wall_id = jump_data.poly_jump_up_wall_ids[j.first_jump_wall + n];
+
+		// Cheap cross product tests.
+		bool in_front_from = wall_in_front_cross(wall_id, p_from);
+		bool in_front_to = wall_in_front_cross(wall_id, p_to);
+
+		// Both points are outside the wall (poly).
+		if (in_front_from && in_front_to) {
+			continue;
+		}
+
 		const Wall &w = get_wall(wall_id);
 
 		NP_DEV_ASSERT(w.poly_id != UINT32_MAX);
@@ -414,7 +424,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 			poly_height = find_height_on_poly_plane(w.poly_id, p_to);
 			on_poly = true;
 		} else if (wall_find_intersect(wall_id, p_from, p_to, pt_hit)) {
-//		if (wall_segments_find_intersect(wall_id, p_from, p_to, pt_hit)) {
+			//		if (wall_segments_find_intersect(wall_id, p_from, p_to, pt_hit)) {
 			poly_height = find_height_on_poly_plane(w.poly_id, pt_hit);
 		} else {
 			continue;
@@ -980,7 +990,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 					// we have left the wall
 					p_hug_wall_id = wall.next_wall;
 					NP_DEV_ASSERT(p_hug_wall_id != UINT32_MAX);
-					
+
 					// remaining velocity
 					p_vel = to - wall_end;
 
@@ -1006,7 +1016,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 					// we have left the wall
 					p_hug_wall_id = wall.prev_wall;
 					NP_DEV_ASSERT(p_hug_wall_id != UINT32_MAX);
-					
+
 					// remaining velocity
 					p_vel = to - wall_start;
 					// special case, we are moving onto a connection
