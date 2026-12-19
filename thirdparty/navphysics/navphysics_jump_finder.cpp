@@ -19,7 +19,6 @@ Mesh::EdgeJumpInfo &JumpFinder::get_or_create_internal_jump_info(Mesh &r_mesh, u
 	return r_mesh.jump_data.edge_jump_info[wall.jump_info_id];
 }
 
-
 bool JumpFinder::jump_wall_within_range(const IPoint2 &p_a, const IPoint2 &p_b, const IPoint2 &p_c, const IPoint2 &p_d, freal p_range) const {
 	// Bandit the float routine, this doesn't need to be super accurate anyway.
 	MeshFuncs funcs;
@@ -328,161 +327,50 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 			ex.jump_up_id = UINT32_MAX;
 		}
 
-		// First pre-construct a list of internal walls that will be used to collide check against each poly.
-		Vector<u32> jump_wall_ids;
-		Vector<IRect3> jump_wall_bounds;
-
-		// We want to add a "booster" radius to the jump wall collision checks,
-		// because we may be jumping across a slight gap between the poly the agent
-		// is currently on, and the start of the platform above (the jump wall).
-		// The size of this boost will depend on how far we intend to allow to being
-		// in a "jump mode", but bear in mind the user should create a lip on the platform,
-		// so it shouldn't have to be that far in order to work.
-		u32 boost = r_mesh.get_baked_agent_radius();
-
-		for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
-			if (r_mesh.is_link_internal_up_or_down(n)) {
-				jump_wall_ids.push_back(n);
-
-				IPoint3 a, b;
-				r_mesh.get_wall_verts3(n, a, b);
-				
-				IRect3 bound;
-				bound.position = a;
-				bound.expand_to_fast(b);
-				bound.increment_size();
-
-				bound.grow(boost);
-
-				jump_wall_bounds.push_back(bound);
+		// New method. Go through the walls, find all that have	drop polys, add all the drop polys
+		// to the jump up list providing they are within range.
+		for (u32 e = 0; e < r_mesh.get_num_walls(); e++) {
+			u32 jump_info_id = r_mesh.get_wall(e).jump_info_id;
+			if (jump_info_id == UINT32_MAX) {
+				continue;
 			}
-		}
-		
-		
-		XZFinder finder;
-		finder.build(jump_wall_bounds);
-	
 
-		log(String("find_jump_ups : found ") + jump_wall_ids.size() + " internal jump walls.");
+			const Mesh::EdgeJumpInfo &jump_info = r_mesh.jump_data.edge_jump_info[jump_info_id];
+			for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
+				u32 drop_poly_id = r_mesh.drop_data.polys[jump_info.first_drop_poly + d];
 
-		// Now calculate which bounds intersect in turn for each poly.
-		// This isn't super optimized, but there shouldn't be that many jump walls per mesh...
-		for (u32 n = 0; n < r_mesh.get_num_polys(); n++) {
-			IRect2 poly_bound = r_mesh.get_poly_bound2(n);
-			PolyExtra &ex = r_mesh.get_poly_extra(n);
-			
-			Vector<XZFinder::CellResult> cells;
-			finder.find_cells(poly_bound, cells);
-			
-			for (u32 c=0; c<cells.size(); c++)
-			{
-				const XZFinder::CellResult &cell = cells[c];
-				
-				for (u32 r=0; r<cell.num_ids; r++)
-				{
-					u32 w = cell.ids[r];
-					
-					if (jump_wall_bounds[w].get_rect2().intersects(poly_bound)) {
-						// New requirement.
-						// For a jump up, the poly MUST be on the drop down list for the edge.
-						// This ensures that there is no passing through solid voxel areas (during the bake).
-						// It also ensures there is a valid path up.
-						u32 jump_info_id = r_mesh.get_wall(jump_wall_ids[w]).jump_info_id;
-						if (jump_info_id == UINT32_MAX) {
-							continue;
-						}
-						const Mesh::EdgeJumpInfo &jump_info = r_mesh.jump_data.edge_jump_info[jump_info_id];
-						
-						bool found = false;
-						for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
-							u32 drop_poly_id = r_mesh.drop_data.polys[jump_info.first_drop_poly + d];
-							if (drop_poly_id == n) {
-								found = true;
-								break;
-							}
-						}
-						if (!found) {
-							continue;
-						}
-						
-							   // First.
-						if (ex.jump_up_id == UINT32_MAX) {
-							// Create a new "JumpUp"
-							ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
-							Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
-							
-								   // Fill it with the wall ID.
-							j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
-							j.num_jump_walls = 1;
-							r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
-						} else {
-							// There is an existing JumpUp.
-							// Let's add to it.
-							Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
-							j.num_jump_walls += 1;
-							r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
-						}
-					}
-					
-				} // for r
-			} // for c
+				// See if drop poly passes checks.
 
+				// Add the edge to the drop poly jump ups.
+				PolyExtra &ex = r_mesh.get_poly_extra(drop_poly_id);
 
-#if 0
-			for (u32 w = 0; w < jump_wall_ids.size(); w++) {
-				if (jump_wall_bounds[w].get_rect2().intersects(poly_bound)) {
-					// New requirement.
-					// For a jump up, the poly MUST be on the drop down list for the edge.
-					// This ensures that there is no passing through solid voxel areas (during the bake).
-					// It also ensures there is a valid path up.
-					u32 jump_info_id = r_mesh.get_wall(jump_wall_ids[w]).jump_info_id;
-					if (jump_info_id == UINT32_MAX) {
-						continue;
-					}
-					const Mesh::EdgeJumpInfo &jump_info = r_mesh.jump_data.edge_jump_info[jump_info_id];
+				// First.
+				if (ex.jump_up_id == UINT32_MAX) {
+					// Create a new "JumpUp"
+					ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
+					Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
 
-					bool found = false;
-					for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
-						u32 drop_poly_id = r_mesh.drop_data.polys[jump_info.first_drop_poly + d];
-						if (drop_poly_id == n) {
-							found = true;
-							break;
-						}
-					}
-					if (!found) {
-						continue;
-					}
-
-					// First.
-					if (ex.jump_up_id == UINT32_MAX) {
-						// Create a new "JumpUp"
-						ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
-						Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
-
-						// Fill it with the wall ID.
-						j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
-						j.num_jump_walls = 1;
-						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
-					} else {
-						// There is an existing JumpUp.
-						// Let's add to it.
-						Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
-						j.num_jump_walls += 1;
-						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
-					}
+					// Fill it with the wall ID.
+					j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
+					j.num_jump_walls = 1;
+					r_mesh.jump_data.poly_jump_up_wall_ids.push_back(e);
+				} else {
+					// There is an existing JumpUp.
+					// Let's add to it.
+					Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
+					j.num_jump_walls += 1;
+					r_mesh.jump_data.poly_jump_up_wall_ids.push_back(e);
 				}
-			} // for w
 
-#endif
-		} // for n
+			} // for d
+		} // for e
 	}
-	
-	
-	void JumpFinder::find_jumps(Mesh &r_mesh) {
+
+	void JumpFinder::find_jumps(Mesh & r_mesh) {
 		//r_mesh.jump_data.clear();
+		data.clear();
 
 #if 0
-	data.clear();
 
 	for (u32 w = 0; w < r_mesh.get_num_walls(); w++) {
 		r_mesh._walls[w].jump_info_id = UINT32_MAX;
@@ -526,29 +414,27 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	}
 #endif
 		// Jump links.
-		for (u32 n=0; n<r_mesh.jump_data.internal_jump_links.size(); n++)
-		{
+		for (u32 n = 0; n < r_mesh.jump_data.internal_jump_links.size(); n++) {
 			// 2551 source wall.
 			const CompactMesh::JumpEdge &jump = r_mesh.jump_data.internal_jump_links[n];
-			
+
 			Mesh::EdgeJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, jump.from_edge_id);
-			
-			if (dest_jump_info.num_jump_link_walls == 0)
-			{
+
+			if (dest_jump_info.num_jump_link_walls == 0) {
 				dest_jump_info.first_jump_link_wall = jump.first_to_edge;
 				dest_jump_info.num_jump_link_walls = jump.num_to_edges;
 			}
 		}
-		
-			   // Drop polys.
+
+		// Drop polys.
 		for (u32 n = 0; n < r_mesh.drop_data.edges.size(); n++) {
 			const CompactMesh::DropEdge &de = r_mesh.drop_data.edges[n];
 			Mesh::EdgeJumpInfo &dest_jump_info = get_or_create_internal_jump_info(r_mesh, de.edge_id);
 			dest_jump_info.first_drop_poly = de.first_drop_poly;
 			dest_jump_info.num_drop_polys = de.num_drop_polys;
 		}
-		
+
 		find_jump_ups(r_mesh);
 	}
-	
+
 } //namespace NavPhysics
