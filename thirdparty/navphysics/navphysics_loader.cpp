@@ -762,8 +762,8 @@ void Loader::find_floor_ceiling_links(Mesh &r_mesh) {
 		for (u32 r = 0; r < results.size(); r++) {
 			const XZFinder::CellResult &cr = results[r];
 
-			for (u32 i = 0; i < cr.num_polys; i++) {
-				u32 ceiling_poly_id = cr.poly_ids[i];
+			for (u32 i = 0; i < cr.num_ids; i++) {
+				u32 ceiling_poly_id = cr.ids[i];
 
 				if (!does_floor_and_ceiling_poly_collide(r_mesh, baked_agent_height, n, ceiling_poly_id)) {
 					continue;

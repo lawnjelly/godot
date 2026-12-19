@@ -119,7 +119,7 @@ void XZFinder::build(const Vector<IRect3> &p_bounds) {
 			for (i32 tx = pbegin.x; tx < pend.x; tx++) {
 				u32 which = (ty * _width_cells) + tx;
 				BuildCell &cell = _build_cells[which];
-				cell.poly_ids.push_back(p);
+				cell.ids.push_back(p);
 			}
 		}
 	}
@@ -132,14 +132,14 @@ void XZFinder::build(const Vector<IRect3> &p_bounds) {
 			u32 which = (y * _width_cells) + x;
 			const BuildCell &build_cell = _build_cells[which];
 
-			cell.first_id = _poly_ids.size();
-			cell.num_ids = build_cell.poly_ids.size();
+			cell.first_id = _ids.size();
+			cell.num_ids = build_cell.ids.size();
 
-			_poly_ids.resize(cell.first_id + cell.num_ids);
+			_ids.resize(cell.first_id + cell.num_ids);
 
 			// Fill
 			for (u32 n = 0; n < cell.num_ids; n++) {
-				_poly_ids[cell.first_id + n] = build_cell.poly_ids[n];
+				_ids[cell.first_id + n] = build_cell.ids[n];
 			}
 		}
 	}
@@ -153,7 +153,7 @@ void XZFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 
 	// If the polyfinder hasn't been built yet.
 	if (!_cell_size) {
-		NP_WARN_PRINT_ONCE("PolyFinder contains no cells.");
+		NP_WARN_PRINT_ONCE("XZFinder contains no cells.");
 		return;
 	}
 
@@ -188,14 +188,14 @@ void XZFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 
 			if (cell.num_ids) {
 				CellResult &cr = r_cells.request();
-				cr.poly_ids = &_poly_ids[cell.first_id];
-				cr.num_polys = cell.num_ids;
+				cr.ids = &_ids[cell.first_id];
+				cr.num_ids = cell.num_ids;
 			}
 		}
 	}
 }
 
-const u32 *XZFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
+const u32 *XZFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_ids) const {
 	// Find the cell corresponding to this point (if any).
 	IPoint2 pt = p_pt;
 	pt -= _boundary.position;
@@ -220,13 +220,13 @@ const u32 *XZFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
 #endif
 
 	const Cell &cell = get_cell(pt.x, pt.y);
-	r_num_polys = cell.num_ids;
+	r_num_ids = cell.num_ids;
 
 	if (!cell.num_ids) {
 		return nullptr;
 	}
 
-	return &_poly_ids[cell.first_id];
+	return &_ids[cell.first_id];
 }
 
 void PolyFinder::build(const Mesh &p_mesh, bool p_ceiling) {

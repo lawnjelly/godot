@@ -201,8 +201,8 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	for (u32 r = 0; r < results.size(); r++) {
 		const XZFinder::CellResult &cr = results[r];
 
-		for (u32 p = 0; p < cr.num_polys; p++) {
-			u32 poly_id = cr.poly_ids[p];
+		for (u32 p = 0; p < cr.num_ids; p++) {
+			u32 poly_id = cr.ids[p];
 
 			// We can jump internally via two methods:
 			// * down directly inside a poly
@@ -329,12 +329,8 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 		}
 
 		// First pre-construct a list of internal walls that will be used to collide check against each poly.
-		struct JumpWall {
-			u32 wall_id = UINT32_MAX;
-			IRect2 bound;
-		};
-
-		Vector<JumpWall> jump_walls;
+		Vector<u32> jump_wall_ids;
+		Vector<IRect3> jump_wall_bounds;
 
 		// We want to add a "booster" radius to the jump wall collision checks,
 		// because we may be jumping across a slight gap between the poly the agent
@@ -346,36 +342,100 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 
 		for (u32 n = 0; n < r_mesh.get_num_walls(); n++) {
 			if (r_mesh.is_link_internal_up_or_down(n)) {
-				JumpWall jw;
-				jw.wall_id = n;
+				jump_wall_ids.push_back(n);
 
-				IPoint2 a, b;
-				r_mesh.get_wall_verts(n, a, b);
-				jw.bound.position = a;
-				jw.bound.expand_to_fast(b);
-				jw.bound.increment_size();
+				IPoint3 a, b;
+				r_mesh.get_wall_verts3(n, a, b);
+				
+				IRect3 bound;
+				bound.position = a;
+				bound.expand_to_fast(b);
+				bound.increment_size();
 
-				jw.bound.grow(boost);
+				bound.grow(boost);
 
-				jump_walls.push_back(jw);
+				jump_wall_bounds.push_back(bound);
 			}
 		}
+		
+		
+		XZFinder finder;
+		finder.build(jump_wall_bounds);
+	
 
-		log(String("find_jump_ups : found ") + jump_walls.size() + " internal jump walls.");
+		log(String("find_jump_ups : found ") + jump_wall_ids.size() + " internal jump walls.");
 
 		// Now calculate which bounds intersect in turn for each poly.
 		// This isn't super optimized, but there shouldn't be that many jump walls per mesh...
 		for (u32 n = 0; n < r_mesh.get_num_polys(); n++) {
 			IRect2 poly_bound = r_mesh.get_poly_bound2(n);
 			PolyExtra &ex = r_mesh.get_poly_extra(n);
+			
+			Vector<XZFinder::CellResult> cells;
+			finder.find_cells(poly_bound, cells);
+			
+			for (u32 c=0; c<cells.size(); c++)
+			{
+				const XZFinder::CellResult &cell = cells[c];
+				
+				for (u32 r=0; r<cell.num_ids; r++)
+				{
+					u32 w = cell.ids[r];
+					
+					if (jump_wall_bounds[w].get_rect2().intersects(poly_bound)) {
+						// New requirement.
+						// For a jump up, the poly MUST be on the drop down list for the edge.
+						// This ensures that there is no passing through solid voxel areas (during the bake).
+						// It also ensures there is a valid path up.
+						u32 jump_info_id = r_mesh.get_wall(jump_wall_ids[w]).jump_info_id;
+						if (jump_info_id == UINT32_MAX) {
+							continue;
+						}
+						const Mesh::EdgeJumpInfo &jump_info = r_mesh.jump_data.edge_jump_info[jump_info_id];
+						
+						bool found = false;
+						for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
+							u32 drop_poly_id = r_mesh.drop_data.polys[jump_info.first_drop_poly + d];
+							if (drop_poly_id == n) {
+								found = true;
+								break;
+							}
+						}
+						if (!found) {
+							continue;
+						}
+						
+							   // First.
+						if (ex.jump_up_id == UINT32_MAX) {
+							// Create a new "JumpUp"
+							ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
+							Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
+							
+								   // Fill it with the wall ID.
+							j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
+							j.num_jump_walls = 1;
+							r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
+						} else {
+							// There is an existing JumpUp.
+							// Let's add to it.
+							Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
+							j.num_jump_walls += 1;
+							r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
+						}
+					}
+					
+				} // for r
+			} // for c
 
-			for (u32 w = 0; w < jump_walls.size(); w++) {
-				if (jump_walls[w].bound.intersects(poly_bound)) {
+
+#if 0
+			for (u32 w = 0; w < jump_wall_ids.size(); w++) {
+				if (jump_wall_bounds[w].get_rect2().intersects(poly_bound)) {
 					// New requirement.
 					// For a jump up, the poly MUST be on the drop down list for the edge.
 					// This ensures that there is no passing through solid voxel areas (during the bake).
 					// It also ensures there is a valid path up.
-					u32 jump_info_id = r_mesh.get_wall(jump_walls[w].wall_id).jump_info_id;
+					u32 jump_info_id = r_mesh.get_wall(jump_wall_ids[w]).jump_info_id;
 					if (jump_info_id == UINT32_MAX) {
 						continue;
 					}
@@ -402,16 +462,18 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 						// Fill it with the wall ID.
 						j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
 						j.num_jump_walls = 1;
-						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
 					} else {
 						// There is an existing JumpUp.
 						// Let's add to it.
 						Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
 						j.num_jump_walls += 1;
-						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_walls[w].wall_id);
+						r_mesh.jump_data.poly_jump_up_wall_ids.push_back(jump_wall_ids[w]);
 					}
 				}
 			} // for w
+
+#endif
 		} // for n
 	}
 	
