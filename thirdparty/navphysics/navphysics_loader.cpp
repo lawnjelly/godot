@@ -920,47 +920,6 @@ u32 Loader::find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u3
 	return UINT32_MAX;
 }
 
-#if 0
-// returns linked wall or -1
-u32 Loader::find_linked_poly(Mesh &r_dest, u32 p_poly_from, u32 p_ind_a, u32 p_ind_b, u32 &r_linked_poly) const {
-	
-	
-	for (u32 pb = p_poly_from + 1; pb < r_dest.get_num_polys(); pb++) {
-		const Poly &poly_b = r_dest.get_poly(pb);
-		if (poly_b.num_inds < 3) {
-			continue;
-		}
-		for (u32 wb = 0; wb < poly_b.num_inds; wb++) {
-			u32 wall_id_c = poly_b.first_ind + wb;
-			u32 wall_id_d = poly_b.first_ind + ((wb + 1) % poly_b.num_inds);
-			u32 ind_c = r_dest.get_ind(wall_id_c);
-			u32 ind_d = r_dest.get_ind(wall_id_d);
-			// find links with a and b
-			//var link_poly_id : int = -1
-			bool is_link = false;
-			if ((p_ind_a == ind_c) && (p_ind_b == ind_d)) {
-				is_link = true;
-			}
-			if ((p_ind_a == ind_d) && (p_ind_b == ind_c)) {
-				is_link = true;
-			}
-			if (is_link) {
-				//_dmap._links.set(wall_id, poly_from)
-				// we have found a link poly!
-				//print("link from " + str(poly_from) + " to " + str(pb))
-				//return [wall_id_c, pb]
-				r_linked_poly = pb;
-				return wall_id_c;
-			}
-			// swap
-			//ind_c = ind_d
-		} // for wb
-	} // for pb
-	// not found, no link poly, edge of navmesh
-	return UINT32_MAX;
-}
-#endif
-
 void Loader::find_links(Mesh &r_dest) {
 	Vector<u32> &links = r_dest._links;
 	links.resize(r_dest.get_num_inds());
