@@ -106,15 +106,15 @@ class Mesh {
 	friend class Planner;
 	friend class ZonePlanner;
 
-	TVector<u32> _inds_next;
+	Vector<u32> _inds_next;
 
 	struct SubMesh {
-		TVector<IPoint3> verts;
-		TVector<FPoint3> fverts3;
+		Vector<IPoint3> verts;
+		Vector<FPoint3> fverts3;
 
-		TVector<u32> inds;
-		TVector<Poly> polys;
-		TVector<IRect3> poly_bounds;
+		Vector<u32> inds;
+		Vector<Poly> polys;
+		Vector<IRect3> poly_bounds;
 
 		u32 get_num_polys() const { return polys.size(); }
 		u32 get_num_verts() const { return verts.size(); }

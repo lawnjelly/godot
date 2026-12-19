@@ -250,7 +250,7 @@ void Loader::find_index_nexts(Mesh &r_dest) {
 	} // for p
 }
 
-u32 Loader::find_or_create_vert(HashTable_IPoint3 &r_hash_table, TVector<IPoint3> &r_verts, const IPoint3 &p_pt) {
+u32 Loader::find_or_create_vert(HashTable_IPoint3 &r_hash_table, Vector<IPoint3> &r_verts, const IPoint3 &p_pt) {
 	u32 vert_id = r_hash_table.find(p_pt);
 
 	// Already exists...
@@ -746,7 +746,7 @@ void Loader::sort_floor_ceiling_links(Mesh &r_mesh, u32 p_floor_poly_id) {
 void Loader::find_floor_ceiling_links(Mesh &r_mesh) {
 	r_mesh._ceiling_links.clear();
 
-	Vector<PolyFinder::CellResult> results;
+	Vector<XZFinder::CellResult> results;
 	i32 baked_agent_height = r_mesh.extension_data.agent_height;
 
 	for (u32 n = 0; n < r_mesh.floor.get_num_polys(); n++) {
@@ -760,7 +760,7 @@ void Loader::find_floor_ceiling_links(Mesh &r_mesh) {
 		r_mesh.ceiling.poly_finder.find_cells(rect, results);
 
 		for (u32 r = 0; r < results.size(); r++) {
-			const PolyFinder::CellResult &cr = results[r];
+			const XZFinder::CellResult &cr = results[r];
 
 			for (u32 i = 0; i < cr.num_polys; i++) {
 				u32 ceiling_poly_id = cr.poly_ids[i];
@@ -897,7 +897,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	//r_dest._aabb = aabb;
 
 	// find the poly fixed point centers
-	TVector<Poly> &dpolys = r_dest.floor.polys;
+	Vector<Poly> &dpolys = r_dest.floor.polys;
 
 	for (u32 n = 0; n < dpolys.size(); n++) {
 		Poly &dpoly = dpolys[n];

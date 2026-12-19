@@ -12,7 +12,7 @@ namespace NavPhysics {
 
 class Mesh;
 
-class PolyFinder {
+class XZFinder {
 	TVector<u32> _poly_ids;
 	IRect2 _boundary;
 	u32 _cell_size = 0;
@@ -52,8 +52,7 @@ class PolyFinder {
 	}
 
 public:
-	void build(const Mesh &p_mesh, bool p_ceiling);
-	//void build(const FPoint3 *p_verts, uint32_t p_num_verts, uint32_t * p_indices, uint32_t p_num_tris);
+	void build(const Vector<IRect3> &p_bounds);
 
 	// Find the leaf for a single point.
 	const u32 *find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const;
@@ -65,6 +64,21 @@ public:
 
 	// Find a list of cells that cover a rect, used for finding jump polys.
 	void find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells);
+};
+
+
+class PolyFinder
+{
+	XZFinder finder;
+public:
+	void build(const Mesh &p_mesh, bool p_ceiling);
+	
+	   // Find the leaf for a single point.
+	const u32 *find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const;
+	
+	
+	   // Find a list of cells that cover a rect, used for finding jump polys.
+	void find_cells(const IRect2 &p_rect, Vector<XZFinder::CellResult> &r_cells);
 };
 
 } //namespace NavPhysics

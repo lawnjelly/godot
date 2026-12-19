@@ -88,7 +88,7 @@ public:
 	static bool fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh, Poly &r_poly);
 	static void calculate_poly_bound(Mesh::SubMesh &r_submesh, u32 p_poly_id);
 
-	static bool plane_from_poly_newell(const TVector<FPoint3> &p_verts, const TVector<u32> &p_inds, Poly &r_poly);
+	static bool plane_from_poly_newell(const Vector<FPoint3> &p_verts, const Vector<u32> &p_inds, Poly &r_poly);
 };
 
 } //namespace NavPhysics

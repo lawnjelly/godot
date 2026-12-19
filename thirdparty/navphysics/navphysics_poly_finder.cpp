@@ -35,22 +35,21 @@ void PolyFinder::build(const FPoint3 *p_verts, uint32_t p_num_verts, uint32_t * 
 }
 #endif
 
-void PolyFinder::build(const Mesh &p_mesh, bool p_ceiling) {
+void XZFinder::build(const Vector<IRect3> &p_bounds) {
 	clear();
 
-	const Mesh::SubMesh *sm = p_ceiling ? &p_mesh.ceiling : &p_mesh.floor;
 
 	// First find boundary in integer space
-	u32 count = sm->get_num_polys();
+	u32 count = p_bounds.size();
 
 	if (!count) {
 		return;
 	}
-	
-	_boundary = sm->poly_bounds[0].get_rect2();
+
+	_boundary = p_bounds[0].get_rect2();
 
 	for (u32 n = 1; n < count; n++) {
-		_boundary.expand_to(sm->poly_bounds[n].get_rect2());
+		_boundary.expand_to(p_bounds[n].get_rect2());
 	}
 
 	u64 total_area = (u64)_boundary.size.x * (u64)_boundary.size.y;
@@ -69,7 +68,7 @@ void PolyFinder::build(const Mesh &p_mesh, bool p_ceiling) {
 	// Place each poly into appropriate cells.
 	// (This should be faster than going by cell.)
 	for (u32 p = 0; p < count; p++) {
-		IRect2 poly_bound = sm->poly_bounds[p].get_rect2();
+		IRect2 poly_bound = p_bounds[p].get_rect2();
 
 		NP_DEV_ASSERT(poly_bound.size.x >= 0);
 		NP_DEV_ASSERT(poly_bound.size.y >= 0);
@@ -149,7 +148,7 @@ void PolyFinder::build(const Mesh &p_mesh, bool p_ceiling) {
 	_build_cells.clear();
 }
 
-void PolyFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
+void XZFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 	r_cells.clear();
 
 	// If the polyfinder hasn't been built yet.
@@ -169,8 +168,8 @@ void PolyFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 
 	IPoint2 begin = rect.position;
 	begin /= (i32)_cell_size;
-	
-	if ((begin.x >= (i32) _width_cells) || (begin.y >= (i32) _height_cells)) {
+
+	if ((begin.x >= (i32)_width_cells) || (begin.y >= (i32)_height_cells)) {
 		return;
 	}
 
@@ -196,7 +195,7 @@ void PolyFinder::find_cells(const IRect2 &p_rect, Vector<CellResult> &r_cells) {
 	}
 }
 
-const u32 *PolyFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
+const u32 *XZFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
 	// Find the cell corresponding to this point (if any).
 	IPoint2 pt = p_pt;
 	pt -= _boundary.position;
@@ -204,7 +203,7 @@ const u32 *PolyFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
 		// Off map.
 		return nullptr;
 	}
-	
+
 	NP_DEV_ASSERT(_cell_size);
 	pt.x /= _cell_size;
 	pt.y /= _cell_size;
@@ -228,6 +227,21 @@ const u32 *PolyFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
 	}
 
 	return &_poly_ids[cell.first_id];
+}
+
+void PolyFinder::build(const Mesh &p_mesh, bool p_ceiling) {
+	const Mesh::SubMesh *sm = p_ceiling ? &p_mesh.ceiling : &p_mesh.floor;
+	Vector<IRect3> bounds = sm->poly_bounds;
+	finder.build(bounds);
+}
+
+const u32 *PolyFinder::find_leaf(const IPoint2 &p_pt, u32 &r_num_polys) const {
+	return finder.find_leaf(p_pt, r_num_polys);
+}
+
+// Find a list of cells that cover a rect, used for finding jump polys.
+void PolyFinder::find_cells(const IRect2 &p_rect, Vector<XZFinder::CellResult> &r_cells) {
+	finder.find_cells(p_rect, r_cells);
 }
 
 } //namespace NavPhysics

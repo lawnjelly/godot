@@ -175,7 +175,7 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	rect.increment_size();
 
 	// Very rough, will overestimate the polys within range.
-	Vector<PolyFinder::CellResult> results;
+	Vector<XZFinder::CellResult> results;
 	r_mesh.floor.poly_finder.find_cells(rect, results);
 
 //#define NAVPHYSICS_JUMPFINDER_EXPORT_SVG
@@ -199,7 +199,7 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 	// Find all polys within range of the wall,
 	// and all walls within range facing the source wall.
 	for (u32 r = 0; r < results.size(); r++) {
-		const PolyFinder::CellResult &cr = results[r];
+		const XZFinder::CellResult &cr = results[r];
 
 		for (u32 p = 0; p < cr.num_polys; p++) {
 			u32 poly_id = cr.poly_ids[p];

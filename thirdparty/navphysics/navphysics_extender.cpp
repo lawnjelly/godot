@@ -45,7 +45,7 @@ bool MeshExtender::fill_poly(const Mesh &p_mesh, const Mesh::SubMesh &p_submesh,
 	return plane_from_poly_newell(p_submesh.fverts3, p_submesh.inds, r_poly);
 }
 
-bool MeshExtender::plane_from_poly_newell(const TVector<FPoint3> &p_verts, const TVector<u32> &p_inds, Poly &r_poly) {
+bool MeshExtender::plane_from_poly_newell(const Vector<FPoint3> &p_verts, const Vector<u32> &p_inds, Poly &r_poly) {
 	int num_points = r_poly.num_inds;
 	
 	if (num_points < 3) {
