@@ -8,6 +8,8 @@
 
 namespace NavPhysics {
 
+class HashTable_IPoint3;
+
 class RawLoader {
 	static void _read_bytes(const u8 **pp_data, void *r_dest, u32 p_num_bytes);
 
@@ -134,7 +136,7 @@ private:
 	void _calculate_poly_bounds(Mesh::SubMesh &r_submesh);
 	void _calculate_poly_areas(Mesh &r_mesh);
 
-	u32 find_or_create_vert(TVector<IPoint3> &r_verts, const IPoint3 &p_pt);
+	u32 find_or_create_vert(HashTable_IPoint3 &r_hash_table, TVector<IPoint3> &r_verts, const IPoint3 &p_pt);
 
 	void _calculate_extension_params(Mesh &r_mesh);
 	void bake_fixed_point_verts(Mesh &r_dest);

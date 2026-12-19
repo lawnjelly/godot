@@ -4,6 +4,7 @@
 #include "navphysics_loader.h"
 #include "navphysics_error.h"
 #include "navphysics_extender.h"
+#include "navphysics_hash_tables.h"
 #include "navphysics_jump_finder.h"
 #include "navphysics_math.h"
 #include "navphysics_mesh_funcs.h"
@@ -249,17 +250,20 @@ void Loader::find_index_nexts(Mesh &r_dest) {
 	} // for p
 }
 
-u32 Loader::find_or_create_vert(TVector<IPoint3> &r_verts, const IPoint3 &p_pt) {
-	// Slow for now...
-	for (u32 n = 0; n < r_verts.size(); n++) {
-		if (r_verts[n] == p_pt) {
-			return n;
-		}
+u32 Loader::find_or_create_vert(HashTable_IPoint3 &r_hash_table, TVector<IPoint3> &r_verts, const IPoint3 &p_pt) {
+	u32 vert_id = r_hash_table.find(p_pt);
+
+	// Already exists...
+	if (vert_id != UINT32_MAX) {
+		return vert_id;
 	}
 
 	// Not found .. add.
+	vert_id = r_verts.size();
 	r_verts.push_back(p_pt);
-	return r_verts.size() - 1;
+
+	r_hash_table.add(p_pt, vert_id);
+	return vert_id;
 }
 
 bool Loader::_load_ceiling_polys(u32 p_num_polys, const u32 *p_num_poly_inds, Mesh &r_mesh) {
@@ -506,6 +510,9 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	u32 num_floor_polys = floor.poly_num_indices.size();
 	valid_floor_poly_num_indices.resize(num_floor_polys);
 
+	HashTable_IPoint3 hashtable_floor;
+	HashTable_IPoint3 hashtable_ceiling;
+
 	for (u32 n = 0; n < num_floor_polys; n++) {
 		u32 num_inds = floor.poly_num_indices[n];
 
@@ -541,7 +548,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			NP_DEV_ASSERT(ind < floor.verts.size());
 			const IPoint3 &pt = floor.verts[ind];
 
-			u32 new_ind = find_or_create_vert(r_dest.floor.verts, pt);
+			u32 new_ind = find_or_create_vert(hashtable_floor, r_dest.floor.verts, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.floor.inds.push_back(new_ind);
 		}
@@ -576,7 +583,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			NP_DEV_ASSERT(ind < ceiling.verts.size());
 			const IPoint3 &pt = ceiling.verts[ind];
 
-			u32 new_ind = find_or_create_vert(r_dest.ceiling.verts, pt);
+			u32 new_ind = find_or_create_vert(hashtable_ceiling, r_dest.ceiling.verts, pt);
 			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.ceiling.inds.push_back(new_ind);
 		}
