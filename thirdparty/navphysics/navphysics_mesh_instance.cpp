@@ -722,7 +722,7 @@ void MeshInstance::refresh_agent_world_space_position(Agent &r_agent, bool p_rem
 	//r_agent.fpos3 = get_transform().xform(r_agent.fpos3);
 
 	r_agent.fpos3 = local_fixed_point_to_world_space(get_mesh(), r_agent.get_pos());
-	NP_LOG(String("\tcalculating fpos3 from fixed point : ") + r_agent.get_pos() + " on mesh_instance_id : " + get_id() + ", world space is : " + r_agent.fpos3);
+	//NP_LOG(String("\tcalculating fpos3 from fixed point : ") + r_agent.get_pos() + " on mesh_instance_id : " + get_id() + ", world space is : " + r_agent.fpos3);
 
 	NP_DEV_ASSERT(r_agent.fpos3.isfinite());
 

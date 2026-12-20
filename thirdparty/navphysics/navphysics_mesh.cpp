@@ -490,15 +490,27 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				freal vel_length_lost = Math::sqrt_real(best_dist);
 				freal vel_length_left = MAX(vel_length_before - vel_length_lost, 0);
 
-				r_agent_velocity.normalize_to_scale(vel_length_left);
+				//r_agent_velocity.normalize_to_scale(vel_length_left);
 
 				// Check we are actually inside the poly (edge error).
 				// If not, this will assert later.
 				//NP_DEV_ASSERT(poly_contains_point_debug(best_poly, best_hit));
+				log(String("jump_up allowed to poly ") + best_poly);
 			} else {
 				// We are within a ceiling area, but not yet hitting a platform poly.
 				// We are going to bodge it, turn off grounding, and allow the agent to pass.
 				r_agent.force_off_floor(false);
+				
+				if (poly_contains_point(current_poly_id, best_hit))
+				{
+					r_agent.set_2d_pos(best_hit);
+					
+					// Reduce the remaining r_agent_velocity.
+					freal vel_length_before = Math::sqrt_real(existing_velocity_length_sq);
+					freal vel_length_lost = Math::sqrt_real(best_dist);
+					freal vel_length_left = MAX(vel_length_before - vel_length_lost, 0);
+					//r_agent_velocity.normalize_to_scale(vel_length_left);
+				}
 				
 				// NEW!
 				// We need to step up the agent to be ABOVE the poly if we are just below, so
@@ -506,6 +518,11 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				if (agent_height < best_poly_height)
 				{
 					r_agent.set_height(best_poly_height);
+					log("jump_up no man's land, boosting agent height");
+				}
+				else
+				{
+					log("jump_up no man's land");
 				}
 			}
 		}

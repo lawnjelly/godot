@@ -720,7 +720,7 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 		// so it can be added to in the next iteration.
 		agent.fimpulse3.zero();
 		
-		NP_LOG(String("ITERATE final pos ") + agent.fpos3 + ", poly_id " + agent.get_poly_id());
+		//NP_LOG(String("ITERATE final pos ") + agent.fpos3 + ", poly_id " + agent.get_poly_id());
 	}
 
 	return true;
