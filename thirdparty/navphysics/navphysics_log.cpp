@@ -36,7 +36,7 @@ void dlog_tick() {
 }
 
 void dlog_start(u32 p_num_ticks) {
-	g_dlog_ticks_left = p_num_ticks;
+	g_dlog_ticks_left = MAX(g_dlog_ticks_left, p_num_ticks);
 }
 
 bool dlog_is_active() {

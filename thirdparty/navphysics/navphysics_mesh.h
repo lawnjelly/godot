@@ -342,9 +342,8 @@ public:
 	
 	FPoint2 get_fvert(u32 p_idx, bool p_ceiling = false) const { return get_fvert3(p_idx, p_ceiling).xz(); }
 	const FPoint3 &get_fvert3(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.fverts3[p_idx] : floor.fverts3[p_idx]; }
+	
 protected:
-
-
 	// Links.
 	u32 get_link(u32 p_idx) const { return _links[p_idx]; }
 	u32 get_num_links() const { return _links.size(); }
@@ -363,7 +362,8 @@ protected:
 																   (u32)LinkFlags::LINK_FLAG_INTERNAL_JUMP_ACCEPTOR |
 																   (u32)LinkFlags::LINK_FLAG_EXTERNAL |
 																   (u32)LinkFlags::LINK_FLAG_HARD)) == 0; }
-
+	
+public:
 	// Walls.
 	const Wall &get_wall(u32 p_idx) const { return _walls[p_idx]; }
 	u32 get_num_walls() const { return _walls.size(); }
@@ -371,7 +371,6 @@ protected:
 	// Polys.
 	u32 get_num_polys(bool p_ceiling = false) const { return p_ceiling ? ceiling.get_num_polys() : floor.get_num_polys(); }
 
-public:
 	const Poly &get_poly(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.polys[p_idx] : floor.polys[p_idx]; }
 
 protected:

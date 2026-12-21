@@ -3,6 +3,7 @@
 
 #include "navphysics_mesh_funcs.h"
 #include "navphysics_loader.h"
+#include "navphysics_debug.h"
 #include "navphysics_mesh.h"
 #include "navphysics_structs.h"
 
@@ -24,12 +25,30 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 	Extender guard(r_mesh);
 
 	u32 wall_id = find_nearest_wall(r_mesh, p_from, p_to);
-	NP_LOG(String("Wall clicked : ") + wall_id);
+	
+	if (wall_id != UINT32_MAX)
+	{
+		u32 poly_id = r_mesh.get_wall(wall_id).poly_id;
+		log(String("\nWall clicked : ") + wall_id + " on poly_id " + poly_id);
+		log(String("\t") + Debug::wall(r_mesh, wall_id));
+		log(String("\t") + Debug::poly(r_mesh, poly_id));
+		
+	}
+	else
+	{
+		log(String("Wall clicked : ") + wall_id);
+	}
+	
 
 	if (wall_id == UINT32_MAX) {
 		return;
 	}
-
+	
+	// TURNED OFF TEMPORARILY AS WE ARE NOW HANDLING INTERNAL LINKS AUTOMATICALLY.
+	// NEED TO RETEST EXTERNAL LINK EDITING.
+	return;
+	
+	
 	// Is it a side wall?
 	if (!r_mesh.is_link_hard(wall_id)) {
 		log(String("Not a side wall, link id ") + r_mesh.get_link(wall_id));

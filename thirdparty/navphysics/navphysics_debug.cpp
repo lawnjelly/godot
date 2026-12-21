@@ -16,6 +16,18 @@ String Debug::agent_2D(const Agent &p_agent) {
 	return sz;
 }
 
+String Debug::wall(const Mesh &p_mesh, u32 p_wall_id) {
+	const Wall &wall = p_mesh.get_wall(p_wall_id);
+
+	String sz = String("[ wall ") + p_wall_id + " ] ";
+	const IPoint3 &pt_a = p_mesh.get_vert(wall.vert_a);
+	const IPoint3 &pt_b = p_mesh.get_vert(wall.vert_b);
+
+	sz += str(pt_a, "a", 1000);
+	sz += str(pt_b, "b", 1000);
+	return sz;
+}
+
 String Debug::poly(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling) {
 	String sz = String("[ poly ") + p_poly_id + " ] ";
 
@@ -32,21 +44,21 @@ String Debug::poly(const Mesh &p_mesh, u32 p_poly_id, bool p_ceiling) {
 	return sz;
 }
 
-String Debug::str(const IPoint3 &p_pt, const char *p_prefix) {
+String Debug::str(const IPoint3 &p_pt, const char *p_prefix, i32 p_divisor) {
 	String sz = String("( ");
 	if (p_prefix) {
 		sz += String(p_prefix) + " : ";
 	}
-	sz += String("x ") + p_pt.x / 100 + ", z " + p_pt.z / 100 + " .. " + p_pt.y / 100 + " .. )";
+	sz += String("x ") + p_pt.x / p_divisor + ", z " + p_pt.z / p_divisor + " .. " + p_pt.y / p_divisor + " .. )";
 	return sz;
 }
 
-String Debug::str(const IPoint2 &p_pt, const char *p_prefix) {
+String Debug::str(const IPoint2 &p_pt, const char *p_prefix, i32 p_divisor) {
 	String sz = String("( ");
 	if (p_prefix) {
 		sz += String(p_prefix) + " : ";
 	}
-	sz += String("x ") + p_pt.x / 100 + ", z " + p_pt.y / 100 + " )";
+	sz += String("x ") + p_pt.x / p_divisor + ", z " + p_pt.y / p_divisor + " )";
 	return sz;
 }
 
