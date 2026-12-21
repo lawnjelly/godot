@@ -4,6 +4,7 @@
 #include "navphysics_map.h"
 
 #include "navphysics_mesh.h"
+#include "navphysics_debug.h"
 #include "navphysics_mesh_funcs.h"
 #include "navphysics_mesh_instance.h"
 #include "navphysics_poi.h"
@@ -494,7 +495,7 @@ bool Map::jump_to_new_mesh(Agent &r_agent, const FPoint3 &p_world_pos, u32 p_ign
 
 		u32 poly_id = UINT32_MAX;
 
-		NP_LOG(String("ATTEMPTING JUMP from mesh id ") + p_ignore_mesh_id);
+		DLOG_PRIORITY(0, String("ATTEMPTING JUMP from mesh id ") + p_ignore_mesh_id);
 
 		u32 fit = best_fit;
 
@@ -528,7 +529,7 @@ bool Map::jump_to_new_mesh(Agent &r_agent, const FPoint3 &p_world_pos, u32 p_ign
 	}
 
 	//	best_mesh_instance_id = 1;
-	//NP_LOG(String("find_best_fit_agent_mesh : ") + best_mesh_instance_id);
+	//DLOG_PRIORITY(0, String("find_best_fit_agent_mesh : ") + best_mesh_instance_id);
 	//return r_agent.get_mesh_instance_id() != UINT32_MAX;
 	return false;
 }
@@ -597,7 +598,9 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 	AgentStatus::reset();
 	Agent &agent = g_world.get_body(p_agent_id);
 	NP_DEV_ASSERT(agent.agent_id == p_agent_id);
-
+	
+	DLOG_PRIORITY(0, String("iterate_agent: ") + Debug::agent(agent));
+	
 	// Initialize the agent state each tick. This may already have been set to colliding by the agent - agent collision detection,
 	// which happens before iterate_agent().
 	agent.state = (agent.state != AGENT_STATE_PENDING_COLLIDING) ? AGENT_STATE_CLEAR : AGENT_STATE_COLLIDING;
@@ -667,8 +670,8 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 		// Get the velocity into local navmesh space.
 		//agent.fimpulse3 = mesh_instance.velocity_local_fixed_point_to_world_space(mesh_instance.get_mesh(), agent.get_velocity());
 		agent.fimpulse3 = mesh_instance.get_transform_inverse().basis.xform(agent.fimpulse3);
-
-		NP_LLLOG(String("agent : ") + p_agent_id);
+		
+		DLOG_PRIORITY(2, String("agent : ") + p_agent_id);
 
 		u32 old_mesh_instance_id = agent.get_mesh_instance_id();
 
@@ -692,7 +695,7 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 			// so the two coordinate spaces of the previous and new mesh match.
 			//agent.fvel3 = mesh_instance.get_transform().basis.xform(FPoint3(agent.fvel));
 
-			NP_LOG(String("Changing mesh instance to ") + move_info.new_mesh_instance_id + ", new world space vel: " + agent.fimpulse3 + ", new world space pos: " + agent.fpos3);
+			DLOG_PRIORITY(0, String("Changing mesh instance to ") + move_info.new_mesh_instance_id + ", new world space vel: " + agent.fimpulse3 + ", new world space pos: " + agent.fpos3);
 
 			// The impulse is currently in old mesh coords.
 			r_result.impulse_world_space = mesh_instance.velocity_local_to_world_space(agent.fimpulse3);
@@ -720,7 +723,7 @@ bool Map::iterate_agent(u32 p_agent_id, IterateResult &r_result) {
 		// so it can be added to in the next iteration.
 		agent.fimpulse3.zero();
 		
-		//NP_LOG(String("ITERATE final pos ") + agent.fpos3 + ", poly_id " + agent.get_poly_id());
+		//DLOG_PRIORITY(0, String("ITERATE final pos ") + agent.fpos3 + ", poly_id " + agent.get_poly_id());
 	}
 
 	return true;
@@ -790,7 +793,7 @@ void Map::body_teleport(Agent &r_agent, u32 p_agent_id, const FPoint3 &p_pos) {
 	r_agent.fpos3_teleport = p_pos;
 	r_agent.fpos3 = p_pos;
 
-	NP_LOG(String("teleporting to ") + p_pos + ", mesh id was: " + r_agent.get_mesh_instance_id());
+	DLOG_PRIORITY(0, String("teleporting to ") + p_pos + ", mesh id was: " + r_agent.get_mesh_instance_id());
 	NP_DEV_ASSERT(r_agent.agent_id == p_agent_id);
 
 	r_agent.set_mesh_instance_id(UINT32_MAX);
@@ -798,16 +801,16 @@ void Map::body_teleport(Agent &r_agent, u32 p_agent_id, const FPoint3 &p_pos) {
 	if (update_agent_mesh(r_agent, false)) {
 		/*
 		MeshInstance &meshi = g_world.get_mesh_instance(r_agent.get_mesh_instance_id());
-		NP_LOG(String("\tmesh id is now: ") + r_agent.get_mesh_instance_id());
+		DLOG_PRIORITY(0, String("\tmesh id is now: ") + r_agent.get_mesh_instance_id());
 
 		// transform
 		//FPoint3 pos_local = meshi.get_transform().xform(r_agent.fpos3_teleport);
 		const Transform &tr = meshi.get_transform_inverse();
-		NP_LOG(String("\tmeshi xform ") + tr);
+		DLOG_PRIORITY(0, String("\tmeshi xform ") + tr);
 
 		FPoint3 pos_local = tr.xform(r_agent.fpos3_teleport);
 
-		NP_LOG(String("\tpos_local is ") + pos_local);
+		DLOG_PRIORITY(0, String("\tpos_local is ") + pos_local);
 
 		//r_agent.fpos = FPoint2::make(pos_local.x, pos_local.z);
 		//r_agent.fpos3 = r_agent.fpos3_teleport;
@@ -1117,7 +1120,7 @@ void World::tick_update(u64 p_tick, freal p_delta) {
 				d.impulse_world_space = res.impulse_world_space;
 				d.changing_mesh = (old_mesh_instance_id != agent.get_mesh_instance_id()) || agent.is_changing_mesh();
 
-				NP_LOG(String("ITERATE callback world pos: ") + d.position_world_space + ", vel world: " + d.impulse_world_space);
+				DLOG_PRIORITY(1, String("ITERATE callback world pos: ") + d.position_world_space + ", vel world: " + d.impulse_world_space);
 
 				agent_callback(d);
 			}

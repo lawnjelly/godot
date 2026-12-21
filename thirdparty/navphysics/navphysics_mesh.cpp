@@ -50,7 +50,7 @@ void Mesh::debug_poly(u32 p_poly_id) const {
 }
 
 void Mesh::_log(const String &p_string, int p_depth) const {
-	NP_LOG(p_string);
+	DLOG_PRIORITY(0, p_string, p_depth);
 }
 
 /*
@@ -307,7 +307,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 #endif
 
 	// This is assuming we aren't inside the poly, it finds the min distance to the edges.
-	log(String("\t_find_last_ditch_poly pt_local  ") + p_pt_local);
+	DLOG(String("\t_find_last_ditch_poly pt_local  ") + p_pt_local);
 	for (u32 n = 0; n < poly.num_inds; n++) {
 		u32 ind_a = get_ind(poly.first_ind + n);
 		u32 ind_b = get_ind(poly.first_ind + ((n + 1) % poly.num_inds));
@@ -318,7 +318,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 		freal f = 0;
 		freal dist_sq = p_pt_local.clamped_edge_projection(a, b, f);
 
-		log(String("\t\tedge ") + n + " [wall " + ind_a + "], (" + a.xz() + ") to (" + b.xz() + ") dist_sq " + dist_sq);
+		DLOG(String("\t\tedge ") + n + " [wall " + ind_a + "], (" + a.xz() + ") to (" + b.xz() + ") dist_sq " + dist_sq);
 
 		if (dist_sq < r_best_fit) {
 			r_best_fit = dist_sq;
@@ -328,7 +328,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 	}
 
 	if (best_wall != UINT32_MAX) {
-		log(String("\tbest_poly ") + p_poly_id + ", best_wall " + best_wall + ", fraction " + best_fraction);
+		DLOG(String("\tbest_poly ") + p_poly_id + ", best_wall " + best_wall + ", fraction " + best_fraction);
 		r_agent.set_poly_id(p_poly_id);
 		r_agent.set_wall_id(best_wall);
 
@@ -343,7 +343,7 @@ void Mesh::_find_last_ditch_poly(Agent &r_agent, u32 p_poly_id, const FPoint3 &p
 bool Mesh::find_best_poly_within_last_ditch_FINAL(Agent &r_agent, const FPoint3 &p_pt_local, const IPoint2 &p_pt2) const {
 	//NP_DEV_ASSERT(r_agent.poly_id == UINT32_MAX);
 
-	log(String("find_best_poly_within_last_ditch_FINAL : ") + p_pt2 + ", local space : " + p_pt_local);
+	DLOG(String("find_best_poly_within_last_ditch_FINAL : ") + p_pt2 + ", local space : " + p_pt_local);
 
 	// First test the leaf.
 	u32 num_test_polys = 0;
@@ -351,7 +351,7 @@ bool Mesh::find_best_poly_within_last_ditch_FINAL(Agent &r_agent, const FPoint3 
 
 	freal best_fit = FLT_MAX;
 
-	log(String("\t") + num_test_polys + " test polys.");
+	DLOG(String("\t") + num_test_polys + " test polys.");
 	if (test_poly_ids) {
 		for (u32 p = 0; p < num_test_polys; p++) {
 			u32 poly_id = test_poly_ids[p];
@@ -465,8 +465,8 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 	if (best_poly != UINT32_MAX) {
 		DLOG_START(5);
 		
-		
-		DLOG_OP(sz, =, String("agent from : ") + p_from / 100 + ", agent to : " + p_to / 100);
+		DLOG_OP(sz, =, Debug::agent(r_agent));
+		DLOG_OP(sz, +=, String("\n\tagent : ") + Debug::str(p_from, "from") + ", " + Debug::str(p_to, "to"));
 		
 		//log(String("try_internal_jump_poly from ") + p_from + " to " + p_to);
 		if (best_wall_id == UINT32_MAX) {
@@ -474,7 +474,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 			r_agent.clear_wall_id();
 
 			//log(String("\tINSIDE POLY from poly_id ") + current_poly_id + " to poly_id " + best_poly + " at point " + p_from);
-			DLOG(String("jump_up straight to poly ") + best_poly);
+			DLOG(String("\njump_up straight to poly ") + best_poly);
 			DLOG(sz, 1);
 			DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
 			DLOG(String("to ") + Debug::poly(*this, best_poly), 1);
@@ -507,8 +507,9 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				// Check we are actually inside the poly (edge error).
 				// If not, this will assert later.
 				//NP_DEV_ASSERT(poly_contains_point_debug(best_poly, best_hit));
-				DLOG(String("jump_up allowed to poly ") + best_poly);
+				DLOG(String("\njump_up allowed to poly ") + best_poly);
 				DLOG(sz, 1);
+				DLOG(Debug::str(best_hit, "best_hit"), 1);
 				
 				DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
 				DLOG(String("to ") + Debug::poly(*this, best_poly), 1);
@@ -534,11 +535,11 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				if (agent_height < best_poly_height)
 				{
 					r_agent.set_height(best_poly_height);
-					DLOG("jump_up no man's land, boosting agent height");
+					DLOG(String("\njump_up no man's land, agent stepping up to ") + best_poly_height/100);
 				}
 				else
 				{
-					DLOG("jump_up no man's land");
+					DLOG("\njump_up no man's land, agent is above new poly");
 				}
 				DLOG(sz, 1);
 				DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
@@ -781,7 +782,7 @@ Mesh::CrossLinkResult Mesh::cross_internal_or_external_link(u32 p_wall_id, const
 				r_info.wall_id = UINT32_MAX;
 				r_info.remaining_velocity = p_vel.lengthf();
 				//r_info.new_mesh_instance_id = r_info.agent->get_mesh_instance_id();
-				NP_LOG(String("remaining velocity ") + r_info.remaining_velocity);
+				DLOG_PRIORITY(0, String("remaining velocity ") + r_info.remaining_velocity);
 				return CrossLinkResult::CROSSED_TO_NEW_MESH;
 			} break;
 			case JumpWithinMeshResult::CROSSED_TO_POLY: {
@@ -941,7 +942,7 @@ void Mesh::slide_move_on_blocks(u32 p_poly_from_id, u32 p_poly_id, const IPoint2
 
 Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel, u32 p_poly_id, u32 p_poly_from_id, u32 p_hug_wall_id, MoveInfo &r_info) const {
 	if (p_depth >= 8) {
-		NP_LLOG("\t\trecursive_move depth limit reached");
+		DLOG_PRIORITY(1, "\t\trecursive_move depth limit reached");
 		r_info.poly_id = p_poly_id;
 		r_info.pos_reached = p_from;
 		r_info.wall_id = p_hug_wall_id;
@@ -965,14 +966,14 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 	freal vel_length = p_vel.lengthf();
 
 	if (vel_length < 0.001f) {
-		NP_LLOG("\t\trecursion ending, vel_mag is zero");
+		DLOG_PRIORITY(1, "\t\trecursion ending, vel_mag is zero");
 		r_info.poly_id = p_poly_id;
 		r_info.pos_reached = p_from;
 		r_info.wall_id = p_hug_wall_id;
 		return MR_OK;
 	}
 
-	NP_LLOG(String("\trecursive_move depth ") + p_depth + " pos " + p_from.readable() + " vel " + p_vel.readable());
+	DLOG_PRIORITY(1, String("\trecursive_move depth ") + p_depth + " pos " + p_from.readable() + " vel " + p_vel.readable());
 
 	// Slide off doors etc.
 	slide_move_on_blocks(p_poly_from_id, p_poly_id, p_from, p_vel, r_info);
@@ -1019,7 +1020,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 			freal fract = dist / wall_length;
 			//IPoint2 to = wall_start + (wall.wall_vec * fract);
 			IPoint2 to = _calculate_position_along_wall(p_hug_wall_id, fract);
-			NP_LLOG(String("\t\twall dot: ") + String(wall_dot));
+			DLOG_PRIORITY(1, String("\t\twall dot: ") + String(wall_dot));
 
 			// goes along wall forwards or backwards?
 			if (wall_dot >= 0.0f) {
@@ -1039,7 +1040,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 
 					// special case, we are moving onto a connection
 					if (is_link_external(p_hug_wall_id)) {
-						NP_LLOG(String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
+						DLOG_PRIORITY(1, String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
 						p_hug_wall_id = UINT32_MAX;
 						p_from = wall_end;
 					} else {
@@ -1064,7 +1065,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 					p_vel = to - wall_start;
 					// special case, we are moving onto a connection
 					if (is_link_external(p_hug_wall_id)) {
-						NP_LLOG(String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
+						DLOG_PRIORITY(1, String("\t\tleaving hug wall ") + itos(p_hug_wall_id));
 						p_hug_wall_id = UINT32_MAX;
 						p_from = wall_start;
 					} else {
@@ -1074,7 +1075,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 				}
 			}
 		} else {
-			NP_LLOG(String("\t\tleaving hug wall ") + p_hug_wall_id);
+			DLOG_PRIORITY(1, String("\t\tleaving hug wall ") + p_hug_wall_id);
 			p_hug_wall_id = UINT32_MAX;
 		}
 	}
@@ -1092,7 +1093,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 	IPoint2 to = p_from + p_vel;
 
 #ifdef NP_DEV_EXCESSIVE_CHECKS
-	NP_LLOG(String("\trecursive_move [") + itos(p_depth) + "] poly " + itos(p_poly_id) + " from " + p_from + " to " + str(to) + " ... vel " + str(p_vel), p_depth);
+	DLOG_PRIORITY(1, String("\trecursive_move [") + itos(p_depth) + "] poly " + itos(p_poly_id) + " from " + p_from + " to " + str(to) + " ... vel " + str(p_vel), p_depth);
 #endif
 
 	TraceInfo trace_info;
@@ -1105,7 +1106,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 	}
 
 	if (res == TR_CLEAR) {
-		NP_LLOG2("\t\tmove ok", p_depth);
+		DLOG_PRIORITY(1, "\t\tmove ok", p_depth);
 		NP_DEV_ASSERT(poly_contains_point(trace_info.poly_id, to));
 		r_info.poly_id = trace_info.poly_id;
 		r_info.pos_reached = to;
@@ -1119,7 +1120,7 @@ Mesh::MoveResult Mesh::recursive_move(i32 p_depth, IPoint2 p_from, IPoint2 p_vel
 	u32 wall_id = trace_info.slide_wall;
 	IPoint2 pt_intersect = trace_info.hit_point;
 
-	NP_LLOG(String("\t\tpt_intersect ") + pt_intersect.readable());
+	DLOG_PRIORITY(1, String("\t\tpt_intersect ") + pt_intersect.readable());
 
 	// account for possibility we are going through a connection to a new mesh instance
 	CrossLinkResult cross_res = cross_internal_or_external_link(wall_id, p_from, p_vel, r_info);
@@ -1692,7 +1693,7 @@ bool Mesh::ray_test_xz(const LocalPoint3 &p_from, const LocalPoint3 &p_to) const
 
 Mesh::TraceResult Mesh::recursive_trace(i32 p_depth, IPoint2 p_from, const IPoint2 &p_to, u32 p_poly_id, TraceInfo &r_info) const {
 	//	if (p_depth >= 8) {
-	//		NP_LLOG("\t\ttrace recursion depth limit reached");
+	//		DLOG_PRIORITY(1, "\t\ttrace recursion depth limit reached");
 	//		NP_DEV_ASSERT(poly_contains_point(p_poly_id, p_from));
 	//		//return [poly_id, from, vel_dir, vel_mag_global]
 	//		return TR_LIMIT;
@@ -1798,7 +1799,7 @@ Mesh::TraceResult Mesh::recursive_trace(i32 p_depth, IPoint2 p_from, const IPoin
 	}
 
 	if (p_depth >= 8) {
-		NP_LLOG("\t\ttrace recursion depth limit reached");
+		DLOG_PRIORITY(1, "\t\ttrace recursion depth limit reached");
 		r_info.hit_point = best_intersect;
 
 		if (poly_contains_point(p_poly_id, best_intersect)) {

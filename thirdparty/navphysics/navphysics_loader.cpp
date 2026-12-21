@@ -291,7 +291,7 @@ bool Loader::_load_ceiling_polys(u32 p_num_polys, const u32 *p_num_poly_inds, Me
 
 		u32 num_inds = p_num_poly_inds[n];
 
-		NP_LLOG(String("Ceil Poly ") + n);
+		DLOG_PRIORITY(1, String("Ceil Poly ") + n);
 
 		dpoly.num_inds = num_inds;
 
@@ -386,7 +386,7 @@ bool Loader::_load_polys(u32 p_num_polys, const u32 *p_num_poly_inds, u32 p_ceil
 
 		u32 num_inds = p_num_poly_inds[n];
 
-		NP_LLOG(String("Poly ") + n);
+		DLOG_PRIORITY(1, String("Poly ") + n);
 
 		dpoly.num_inds = num_inds;
 
@@ -400,7 +400,7 @@ bool Loader::_load_polys(u32 p_num_polys, const u32 *p_num_poly_inds, u32 p_ceil
 					const FPoint3 &pt = r_mesh.get_fvert3(ind);
 
 					//u32 new_ind = find_or_create_vert(r_dest, pt);
-					//NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
+					//DLOG_PRIORITY(1, String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 					//r_dest._inds.push_back(new_ind);
 					dpoly.center3 += pt;
 				}
@@ -516,7 +516,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	for (u32 n = 0; n < num_floor_polys; n++) {
 		u32 num_inds = floor.poly_num_indices[n];
 
-		NP_LLOG(String("Poly ") + n);
+		DLOG_PRIORITY(1, String("Poly ") + n);
 
 		if (!_is_bake_poly_valid(floor, p_mesh.bound, index_count, num_inds, false)) {
 			log(String("Floor poly ") + n + " is invalid, ignoring.");
@@ -549,7 +549,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			const IPoint3 &pt = floor.verts[ind];
 
 			u32 new_ind = find_or_create_vert(hashtable_floor, r_dest.floor.verts, pt);
-			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
+			DLOG_PRIORITY(1, String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.floor.inds.push_back(new_ind);
 		}
 
@@ -570,7 +570,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 	for (u32 n = 0; n < num_ceiling_polys; n++) {
 		u32 num_inds = ceiling.poly_num_indices[n];
 
-		NP_LLOG(String("Ceil Poly ") + n);
+		DLOG_PRIORITY(1, String("Ceil Poly ") + n);
 		if (!_is_bake_poly_valid(ceiling, p_mesh.bound, index_count, num_inds, true)) {
 			log(String("Ceiling poly ") + n + " is invalid, ignoring.");
 			index_count += num_inds;
@@ -584,7 +584,7 @@ bool Loader::bake_load_polys(const CompactMesh &p_mesh, Mesh &r_dest) {
 			const IPoint3 &pt = ceiling.verts[ind];
 
 			u32 new_ind = find_or_create_vert(hashtable_ceiling, r_dest.ceiling.verts, pt);
-			NP_LLOG(String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
+			DLOG_PRIORITY(1, String("\told_ind ") + ind + ",\tnew_ind " + new_ind + ", :\t" + pt);
 			r_dest.ceiling.inds.push_back(new_ind);
 		}
 
@@ -874,8 +874,8 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	}
 */
 
-	//	NP_LLOG(String("Internal Map Rect is ") + String(rect.position) + ", " + String(rect.size));
-	//NP_LLOG(String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
+	//	DLOG_PRIORITY(1, String("Internal Map Rect is ") + String(rect.position) + ", " + String(rect.size));
+	//DLOG_PRIORITY(1, String("Internal Map AABB is ") + String(aabb.position) + ", " + String(aabb.size));
 
 	// Find the largest dimension.
 	/*
@@ -888,11 +888,11 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	r_dest._fp_to_f32_offset = -r_dest._f32_to_fp_offset;
 	r_dest._fp_to_f32_scale = aabb_max_size / FPoint2::FP_RANGE;
 
-	NP_LLOG(String("_f32_to_fp_scale ") + r_dest._f32_to_fp_scale);
-	NP_LLOG(String("_f32_to_fp_offset ") + r_dest._f32_to_fp_offset);
+	DLOG_PRIORITY(1, String("_f32_to_fp_scale ") + r_dest._f32_to_fp_scale);
+	DLOG_PRIORITY(1, String("_f32_to_fp_offset ") + r_dest._f32_to_fp_offset);
 
-	NP_LLOG(String("_fp_to_f32_offset ") + r_dest._fp_to_f32_offset);
-	NP_LLOG(String("_fp_to_f32_scale ") + r_dest._fp_to_f32_scale);
+	DLOG_PRIORITY(1, String("_fp_to_f32_offset ") + r_dest._fp_to_f32_offset);
+	DLOG_PRIORITY(1, String("_fp_to_f32_scale ") + r_dest._fp_to_f32_scale);
 */
 	//r_dest._aabb = aabb;
 
@@ -905,7 +905,7 @@ void Loader::bake_fixed_point_verts(Mesh &r_dest) {
 	}
 
 	// Print verts
-	NP_LLOG(r_dest.verts_to_string());
+	DLOG_PRIORITY(1, r_dest.verts_to_string());
 }
 
 u32 Loader::find_linked_wall(HashTable_Wall &r_hashtable, u32 p_wall_id_from, u32 p_ind_a, u32 p_ind_b) const {
@@ -994,9 +994,9 @@ void Loader::find_links(Mesh &r_dest) {
 #endif
 
 	// Print links
-	NP_LLOG("Links:");
+	DLOG_PRIORITY(1, "Links:");
 	for (u32 n = 0; n < links.size(); n++) {
-		NP_LLOG(String("\t") + links[n]);
+		DLOG_PRIORITY(1, String("\t") + links[n]);
 	}
 
 	// Mark links that are connections
@@ -1096,19 +1096,20 @@ void Loader::find_walls(Mesh &r_dest) {
 #endif
 
 	// Print links
-	NP_LLOG("Walls:");
+	if constexpr (g_navphysics_dlog_priority >= 1)
+	{
+	DLOG_PRIORITY(1, "Walls:");
 	for (u32 n = 0; n < r_dest._walls.size(); n++) {
-#ifdef NP_LLOG_ACTIVE
 		const Wall &wall = r_dest._walls[n];
-#endif
-		NP_LLOG(String("\twall ") + n);
-		NP_LLOG(String("\t\tprev_wall ") + wall.prev_wall);
-		NP_LLOG(String("\t\tnext_wall ") + wall.next_wall);
-		NP_LLOG(String("\t\tnormal ") + wall.normal);
-		NP_LLOG(String("\t\tpoly_id ") + wall.poly_id);
-		NP_LLOG(String("\t\tvert_a ") + wall.vert_a);
-		NP_LLOG(String("\t\tvert_b ") + wall.vert_b);
-		NP_LLOG(String("\t\twall_vec ") + wall.wall_vec);
+		DLOG_PRIORITY(1, String("\twall ") + n);
+		DLOG_PRIORITY(1, String("\t\tprev_wall ") + wall.prev_wall);
+		DLOG_PRIORITY(1, String("\t\tnext_wall ") + wall.next_wall);
+		DLOG_PRIORITY(1, String("\t\tnormal ") + wall.normal);
+		DLOG_PRIORITY(1, String("\t\tpoly_id ") + wall.poly_id);
+		DLOG_PRIORITY(1, String("\t\tvert_a ") + wall.vert_a);
+		DLOG_PRIORITY(1, String("\t\tvert_b ") + wall.vert_b);
+		DLOG_PRIORITY(1, String("\t\twall_vec ") + wall.wall_vec);
+	}
 	}
 
 	// Find external and internal walls.
@@ -1139,7 +1140,7 @@ void Loader::_finalize_wall_pairs(Mesh &r_mesh, const Vector<Mesh::WallPair> &p_
 			// that can be external.
 			if (r_mesh.is_link_hard(w)) {
 				const Wall &wall = r_mesh.get_wall(w);
-				NP_LLOG(String("\tassessing wall ") + w + " from " + wall.vert_a + ", " + wall.vert_b + " poly " + wall.poly_id);
+				DLOG_PRIORITY(1, String("\tassessing wall ") + w + " from " + wall.vert_a + ", " + wall.vert_b + " poly " + wall.poly_id);
 
 				// Go through all pairs, find any that match this wall
 				for (u32 e = 0; e < p_wall_pairs.size(); e++) {
@@ -1147,7 +1148,7 @@ void Loader::_finalize_wall_pairs(Mesh &r_mesh, const Vector<Mesh::WallPair> &p_
 					if (wall.has_vert(pair.vert_ids[0]) && wall.has_vert(pair.vert_ids[1])) {
 						// Mark
 						link |= p_wall_flags;
-						NP_LLOG(String("Found wall inds ") + pair.vert_ids[0] + ", " + pair.vert_ids[1] + " : wall ID " + w);
+						DLOG_PRIORITY(1, String("Found wall inds ") + pair.vert_ids[0] + ", " + pair.vert_ids[1] + " : wall ID " + w);
 						// External walls are used at runtime for finding jump links between meshes.
 						if (p_wall_flags == (u32)LinkFlags::LINK_FLAG_EXTERNAL) {
 							r_mesh.data.external_wall_ids_final.push_back(w);
@@ -1908,16 +1909,16 @@ void Loader::_load(Mesh &r_mesh) {
 	find_extended_aabb(r_mesh);
 	find_floor_ceiling_links(r_mesh);
 
-	NP_LLOG("NavPhysics loaded mesh:");
-	NP_LLOG(String("\tpolys: ") + r_mesh.get_num_polys());
-	NP_LLOG(String("\tinds: ") + r_mesh.get_num_inds());
+	DLOG_PRIORITY(1, "NavPhysics loaded mesh:");
+	DLOG_PRIORITY(1, String("\tpolys: ") + r_mesh.get_num_polys());
+	DLOG_PRIORITY(1, String("\tinds: ") + r_mesh.get_num_inds());
 
-	NP_LLOG(String("\tlinks: ") + r_mesh.get_num_links());
-	NP_LLOG(String("\twalls: ") + r_mesh.get_num_walls());
+	DLOG_PRIORITY(1, String("\tlinks: ") + r_mesh.get_num_links());
+	DLOG_PRIORITY(1, String("\twalls: ") + r_mesh.get_num_walls());
 
-	NP_LLOG(String("\tverts: ") + r_mesh.get_num_verts());
+	DLOG_PRIORITY(1, String("\tverts: ") + r_mesh.get_num_verts());
 	for (u32 n = 0; n < r_mesh.get_num_verts(); n++) {
-		NP_LLOG(String("\t\tvert ") + n + " : " + r_mesh.get_vert(n));
+		DLOG_PRIORITY(1, String("\t\tvert ") + n + " : " + r_mesh.get_vert(n));
 	}
 
 	// If we were loading from extended mesh, we no longer require storing the external wall pairs.

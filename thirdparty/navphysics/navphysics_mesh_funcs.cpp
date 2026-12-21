@@ -42,14 +42,14 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 
 	if (found == -1) {
 		wall_ids->push_back(wall_id);
-		NP_LOG(String("Adding wall connection ") + wall_id);
+		NP_LOG(1, String("Adding wall connection ") + wall_id);
 	} else {
 		wall_ids->remove_unordered(found);
-		NP_LOG(String("Removing wall connection ") + wall_id);
+		NP_LOG(1, String("Removing wall connection ") + wall_id);
 	}
 
 	for (u32 n = 0; n < wall_ids->size(); n++) {
-		NP_LOG(String("\tconn ") + (*(wall_ids))[n]);
+		NP_LOG(1, String("\tconn ") + (*(wall_ids))[n]);
 	}
 
 	// Whether to lip the wall id.

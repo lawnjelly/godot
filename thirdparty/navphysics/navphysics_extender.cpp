@@ -180,10 +180,10 @@ void MeshExtender::push_extended_connection_new(Mesh &r_mesh, const EdgeWall &p_
 
 		if (p_edge_wall.external) {
 			r_mesh.data.external_wall_pairs.push_back(pair);
-			NP_LOG(String("Pushing external pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
+			DLOG_PRIORITY(0, String("Pushing external pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
 		} else {
 			r_mesh.data.internal_jump_up_wall_pairs.push_back(pair);
-			NP_LOG(String("Pushing internal pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
+			DLOG_PRIORITY(0, String("Pushing internal pair ") + pair.vert_ids[0] + ", " + pair.vert_ids[1]);
 		}
 	}
 }
@@ -229,13 +229,13 @@ bool MeshExtender::calculate_edge_wall(Edge &r_edge, u32 p_wall_id, const Mesh &
 
 		i64 cross = test_vec[0].cross(test_vec[1]);
 		//i64 cross = 1;
-		NP_LLOG(String("cross ") + cross);
+		DLOG_PRIORITY(1, String("cross ") + cross);
 
 		// If folds in or same spot, we only want one average vert in the centre.
 		//bool folded = false;
 
 		if (cross <= 0) {
-			NP_LLOG("\tfolded");
+			DLOG_PRIORITY(1, "\tfolded");
 			// duplicate previous
 			wall.ind_c = prev_wall.ind_c;
 			return true;
@@ -251,10 +251,10 @@ bool MeshExtender::calculate_edge_wall(Edge &r_edge, u32 p_wall_id, const Mesh &
 		test_vec[1] = wall.b - test_pt;
 
 		i64 cross = test_vec[0].cross(test_vec[1]);
-		NP_LLOG(String("leading cross ") + cross);
+		DLOG_PRIORITY(1, String("leading cross ") + cross);
 
 		if (cross <= 0) {
-			NP_LLOG("leading folded");
+			DLOG_PRIORITY(1, "leading folded");
 			r_edge.merge_leading_to_c = true;
 		}
 	}
@@ -281,7 +281,7 @@ u32 MeshExtender::create_final_mesh_vert(const EdgeWall &p_wall, Mesh &r_mesh, u
 	u32 ind_final = r_mesh.get_num_verts();
 	ept.final_vert_id = ind_final;
 
-	NP_LLOG(String("extender creating final mesh vert from edge point ") + p_edge_point + " to final vert " + ind_final + " on poly " + p_wall.poly_id);
+	DLOG_PRIORITY(1, String("extender creating final mesh vert from edge point ") + p_edge_point + " to final vert " + ind_final + " on poly " + p_wall.poly_id);
 	r_mesh.floor.verts.push_back(pos);
 
 	// reconstruct vec3 versions
@@ -584,7 +584,7 @@ void MeshExtender::find_edges(const Mesh &p_mesh) {
 	identify_loop_edges(p_mesh);
 	//orientate_edges(p_mesh);
 
-	NP_LLOG("Final edges:");
+	DLOG_PRIORITY(1, "Final edges:");
 	for (u32 n = 0; n < _edges.size(); n++) {
 		const Edge &edge = _edges[n];
 		String sz = "\t";
@@ -593,7 +593,7 @@ void MeshExtender::find_edges(const Mesh &p_mesh) {
 			sz += String(ew.connecting_wall_id) + " ( " + ew.ind_a + ", " + ew.ind_b + " ), ";
 		}
 
-		NP_LLOG(sz);
+		DLOG_PRIORITY(1, sz);
 	}
 
 	// Keep a list of the pairs left to do.

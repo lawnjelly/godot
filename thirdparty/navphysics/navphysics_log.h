@@ -6,18 +6,12 @@
 #include "navphysics_string.h"
 #include "navphysics_typedefs.h"
 
+inline constexpr u32 g_navphysics_dlog_priority = 0;
+
 #ifdef NP_DEV_ENABLED
 
 #if 0
 #define NP_LOG_ACTIVE
-#endif
-
-#if 0
-#define NP_LLOG_ACTIVE
-#endif
-
-#if 0
-#define NP_LLLOG_ACTIVE
 #endif
 
 #if 1
@@ -27,52 +21,51 @@
 #endif
 
 #ifdef NP_DLOG_ACTIVE
-#define DLOG(a, ...)                        \
-	if (dlog_is_active()) {                 \
-		dlog(a __VA_OPT__(, ) __VA_ARGS__); \
-	} else                                  \
-		((void)0)
 
-#define DLOG_OP(a, OP, c)   \
-	if (dlog_is_active()) { \
-		a OP c;             \
-	} else                  \
-		((void)0)
+#define DLOG(a, ...)                             \
+	do {                                         \
+		if (dlog_is_active()) {                  \
+			dlog((a)__VA_OPT__(, ) __VA_ARGS__); \
+		}                                        \
+	} while (0)
+
+#define DLOG_PRIORITY(PRIORITY, a, ...)                           \
+	do {                                                          \
+		if constexpr ((PRIORITY) <= g_navphysics_dlog_priority) { \
+			if (dlog_is_active()) {                               \
+				dlog((a)__VA_OPT__(, ) __VA_ARGS__);              \
+			}                                                     \
+		} else {                                                  \
+			(void)sizeof((a)__VA_OPT__(, ) __VA_ARGS__);          \
+		}                                                         \
+	} while (0)
+
+#define DLOG_OP(a, OP, c)       \
+	do {                        \
+		if (dlog_is_active()) { \
+			a OP c;             \
+		}                       \
+	} while (0)
 
 #define DLOG_START(a)  \
-	if (true) {        \
+	do {               \
 		dlog_start(a); \
-	} else             \
-		((void)0)
+	} while (0)
 
 #else
+#define DLOG_PRIORITY(PRIORITY, a, ...)
 #define DLOG(a, ...)
 #define DLOG_OP(a, OP, c)
 #define DLOG_START(a)
 #endif
 
 #ifdef NP_LOG_ACTIVE
-#define NP_LOG(a) log(a)
+#define NP_LOG(a, ...)                     \
+	do {                                   \
+		log(a __VA_OPT__(, ) __VA_ARGS__); \
+	} while (0)
 #else
-#define NP_LOG(a)
-#endif
-
-#ifdef NP_LLOG_ACTIVE
-#define NP_LLOG(a) log(a)
-#else
-#define NP_LLOG(a)
-#endif
-
-#ifdef NP_LLOG_ACTIVE
-#define NP_LLOG2(a, b) log(a, b)
-#else
-#define NP_LLOG2(a, b)
-#endif
-
-#ifdef NP_LLLOG_ACTIVE
-#define NP_LLLOG(a) log(a)
-#else
-#define NP_LLLOG(a)
+#define NP_LOG(a, ...)
 #endif
 
 namespace NavPhysics {

@@ -352,7 +352,7 @@ void MeshInstance::find_agent_external_jump_fit(Agent &r_agent, const JumpFinder
 #undef NP_FIND_AGENT_JUMP_WORLD_TO_FP
 
 	// outside AABB?
-	NP_LLOG(String("find_agent_jump_fit pos from ") + p_jump_data.pt_from_world + ", aabb " + mesh._extended_aabb);
+	DLOG_PRIORITY(1, String("find_agent_jump_fit pos from ") + p_jump_data.pt_from_world + ", aabb " + mesh._extended_aabb);
 
 	// Include step up.
 	AABB aabb = mesh._extended_aabb;
@@ -364,12 +364,12 @@ void MeshInstance::find_agent_external_jump_fit(Agent &r_agent, const JumpFinder
 	aabb_jump.expand_to(jl.pt_far_local);
 
 	if (!aabb.overlaps_aabb_or_above(aabb_jump)) {
-		NP_LLOG("\tnot in aabb");
+		DLOG_PRIORITY(1, "\tnot in aabb");
 		return;
 		//return 1000000;
 	}
 
-	NP_LLOG(String("\tfind_agent_jump_fit ipos ") + jl.pt_from_local + " to " + jl.pt_far_local);
+	DLOG_PRIORITY(1, String("\tfind_agent_jump_fit ipos ") + jl.pt_from_local + " to " + jl.pt_far_local);
 
 	// Calculate a bonus ALLOWED drop of whatever jump height the agent currently has.
 	i32 jump_height = r_agent.get_height() - r_agent.floor_height;
@@ -411,7 +411,7 @@ void MeshInstance::find_agent_external_jump_fit(Agent &r_agent, const JumpFinder
 
 			r_agent.set_pos(to_local);
 			NP_DEV_ASSERT(local_fixed_point_to_world_space(mesh, to_local).is_equal_approx(to_world, (freal)0.01f));
-			NP_LLOG(String("\tJUMP best fit so far world pos is ") + to_world + " on mesh_instance ID : " + get_id());
+			DLOG_PRIORITY(1, String("\tJUMP best fit so far world pos is ") + to_world + " on mesh_instance ID : " + get_id());
 
 			//r_agent.set_height(jl.pt_to_local.y);
 			r_agent.clear_wall_id();
@@ -434,17 +434,17 @@ void MeshInstance::find_agent_external_jump_fit(Agent &r_agent, const JumpFinder
 			//AgentStatus::jump_target_world_space_vel = local_velocity_to_world_space(get_mesh(), AgentStatus::jump_target_vel);
 		}
 	} else {
-		NP_LOG("Found jump target position");
+		DLOG_PRIORITY(0, "Found jump target position");
 		//AgentStatus::jump_target_world_space_vel = local_velocity_to_world_space(get_mesh(), AgentStatus::jump_target_vel);
 	}
 
 	if (r_best_poly_id == UINT32_MAX) {
-		NP_LLOG("\tnot in tri");
+		DLOG_PRIORITY(0, "\tnot in tri");
 		return;
 	}
 
 	// multiple meshs NYI
-	NP_LLOG("\tinside navmesh");
+	DLOG_PRIORITY(0, "\tinside navmesh");
 
 	// If we are replacing the best fit, we can overwrite the jump data on the agent.
 	//	if (fit < r_best_fit_so_far) {
@@ -479,7 +479,7 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	// outside AABB?
 	const Mesh &mesh = get_mesh();
 
-	NP_LLOG(String("find_agent_fit pos ") + pos_local + ", aabb " + mesh._extended_aabb);
+	DLOG_PRIORITY(1, String("find_agent_fit pos ") + pos_local + ", aabb " + mesh._extended_aabb);
 
 	// Include step up.
 	AABB aabb = mesh._extended_aabb;
@@ -487,7 +487,7 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	aabb.size.y += p_max_step_up;
 
 	if (!aabb.contains_point_or_above(pos_local)) {
-		NP_LLOG("\tnot in aabb");
+		DLOG_PRIORITY(1, "\tnot in aabb");
 
 		// Calculate the distance to the AABB, so we can preferentially choose with ties.
 		freal proximity = aabb.distance_to(pos_local);
@@ -502,7 +502,7 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	// Convert position to fixed point.
 	IPoint3 ipos = mesh.model_bound.local_to_quantized(pos_local);
 	//IPoint2 ipos = mesh.float2_to_fixed_point2(pos_local.xz());
-	NP_LLOG(String("\tfind_agent_fit ipos ") + ipos);
+	DLOG_PRIORITY(1, String("\tfind_agent_fit ipos ") + ipos);
 
 	// Check for inclusion inside tri.
 	//r_best_poly_id = mesh.find_poly_within(ipos);
@@ -515,12 +515,12 @@ freal MeshInstance::find_agent_fit(Agent &r_agent, const FPoint3 &p_world_pos, u
 	r_best_poly_id = mesh.find_best_poly_within(ipos, p_max_drop, p_max_step_up, &fit);
 
 	if (r_best_poly_id == UINT32_MAX) {
-		NP_LLOG("\tnot in tri");
+		DLOG_PRIORITY(1, "\tnot in tri");
 		return 10000;
 	}
 
 	// multiple meshs NYI
-	NP_LLOG("\tinside navmesh");
+	DLOG_PRIORITY(1, "\tinside navmesh");
 	return fit;
 }
 
@@ -537,11 +537,11 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 	//	r_agent.set_velocity(mesh.dist_float_to_fixed_point(vel_local));
 	r_agent.set_velocity(vel_local);
 
-	NP_LOG(String("teleport world vel: ") + r_agent.fimpulse3 + ", local vel: " + vel_local);
+	DLOG_PRIORITY(0, String("teleport world vel: ") + r_agent.fimpulse3 + ", local vel: " + vel_local);
 
 	r_agent.set_pos(mesh.model_bound.local_to_quantized(r_agent.fpos3));
 
-	NP_LOG(String("\tr_agent.pos is ") + r_agent.get_pos());
+	DLOG_PRIORITY(0, String("\tr_agent.pos is ") + r_agent.get_pos());
 	//r_agent.pos.set(7906, 41409);
 
 	//u32 new_poly_id = mesh.find_poly_within(r_agent.pos, r_agent.suggested_poly_id);
@@ -576,13 +576,13 @@ void MeshInstance::teleport_agent(Agent &r_agent) {
 		}
 
 	} else {
-		NP_LOG(String("\tc++ agent within poly ") + r_agent.get_poly_id());
+		DLOG_PRIORITY(0, String("\tc++ agent within poly ") + r_agent.get_poly_id());
 	}
 
 	//	if (ag.wall_id == UINT32_MAX) {
 #ifdef NP_DEV_ENABLED
 	NP_DEV_ASSERT(mesh.poly_contains_point(r_agent.get_poly_id(), r_agent.get_pos().xz()));
-	NP_LOG(String("Confirm ") + r_agent.get_pos() + " is within poly " + r_agent.get_poly_id());
+	DLOG_PRIORITY(0, String("Confirm ") + r_agent.get_pos() + " is within poly " + r_agent.get_poly_id());
 #endif
 	//	}
 
@@ -677,7 +677,7 @@ void MeshInstance::iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 		// only update the f32ing point position if significantly different
 		//mesh.refresh_local_agent_position_from_fixed_point(r_agent);
 	} else {
-		NP_LLOG("changed mesh instance");
+		DLOG_PRIORITY(1, "changed mesh instance");
 	}
 
 	// Return the fixed point space to float space after iteration,
@@ -722,7 +722,7 @@ void MeshInstance::refresh_agent_world_space_position(Agent &r_agent, bool p_rem
 	//r_agent.fpos3 = get_transform().xform(r_agent.fpos3);
 
 	r_agent.fpos3 = local_fixed_point_to_world_space(get_mesh(), r_agent.get_pos());
-	//NP_LOG(String("\tcalculating fpos3 from fixed point : ") + r_agent.get_pos() + " on mesh_instance_id : " + get_id() + ", world space is : " + r_agent.fpos3);
+	//DLOG_PRIORITY(0, String("\tcalculating fpos3 from fixed point : ") + r_agent.get_pos() + " on mesh_instance_id : " + get_id() + ", world space is : " + r_agent.fpos3);
 
 	NP_DEV_ASSERT(r_agent.fpos3.isfinite());
 
@@ -1041,7 +1041,7 @@ void MeshInstance::link_mesh(u32 p_mesh_id) {
 }
 
 void MeshInstance::llog(String p_sz) const {
-	NP_LOG(p_sz);
+	DLOG_PRIORITY(0, p_sz);
 }
 
 bool MeshInstance::_iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r_move_info, freal &r_distance) {
@@ -1067,18 +1067,18 @@ bool MeshInstance::_iterate_agent_on_jump_link(Agent &r_agent, Mesh::MoveInfo &r
 	ag.set_2d_pos(orig_agent_pos + offset);
 
 	//i64 cross = mesh.wall_cross(ag.jump_link_wall_id, ag.pos);
-	//NP_LOG(String("wall cross ") + cross);
+	//DLOG_PRIORITY(0, String("wall cross ") + cross);
 
 	const Wall &wall = mesh.get_wall(wall_id);
 	IPoint2 a, b;
 	mesh.get_wall_verts(wall_id, a, b);
-	NP_LOG(String("ag.pos is ") + ag.get_pos() + ", wall verts " + a + " to " + b);
+	DLOG_PRIORITY(0, String("ag.pos is ") + ag.get_pos() + ", wall verts " + a + " to " + b);
 
 	// End condition, we have crossed the wall
 	if (!mesh.wall_in_front_cross(wall_id, ag.get_pos().xz()) || (offset.length_squared() == 0)) {
-		NP_LOG(String("in front of jump link wall"));
+		DLOG_PRIORITY(0, String("in front of jump link wall"));
 		ag.set_poly_id(wall.poly_id);
-		NP_LOG(String("jump link finished to poly ") + ag.get_poly_id());
+		DLOG_PRIORITY(0, String("jump link finished to poly ") + ag.get_poly_id());
 
 		// Note that the agent position is approximate, due to rounding error
 		// it may be outside the poly.
@@ -1193,7 +1193,7 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 
 	// The acting velocity also takes into account the instant impulse,
 	// which is not proper physics, but allows separation bodges on a single tick.
-	NP_LLLOG(String("\tpos : ") + ag.pos.x + String(", vel : ") + ag.vel.x + ", instant_vel : " + ag.instant_impulse.x);
+	DLOG_PRIORITY(2, String("\tpos : ") + ag.get_pos().x + String(", vel : ") + ag.get_velocity().x + ", instant_vel : " + ag.instant_impulse.x);
 	//IPoint2 acting_velocity = ag.vel + ag.instant_impulse;
 
 	IPoint2 agent_remaining_velocity = ag.get_2d_velocity();
@@ -1227,14 +1227,14 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 	}
 
 	if (agent_remaining_magnitude < 0.0001f) {
-		//NP_LLOG("no significant velocity");
+		//DLOG_PRIORITY(1, "no significant velocity");
 		return;
 	}
 
 	//IPoint2 dir = ag.vel;
 	//dir.normalize();
 #ifdef NP_DEV_EXCESSIVE_CHECKS
-	NP_LLOG(String("iterate pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", poly " + itos(ag.poly_id));
+	DLOG_PRIORITY(1, String("iterate pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", poly " + itos(ag.poly_id));
 #endif
 
 	if (ag.is_wall_id_null()) {
@@ -1294,7 +1294,7 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 			_iterate_agent_on_jump_link(r_agent, r_move_info, minfo.remaining_velocity);
 		}
 #ifdef NP_DEV_EXCESSIVE_CHECKS
-		NP_LLOG(String("\tagent FINAL pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", on jump link ");
+		DLOG_PRIORITY(1, String("\tagent FINAL pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", on jump link ");
 #endif
 		return;
 	}
@@ -1323,7 +1323,7 @@ void MeshInstance::_iterate_agent(Agent &r_agent, Mesh::MoveInfo &r_move_info) {
 	}
 
 #ifdef NP_DEV_EXCESSIVE_CHECKS
-	NP_LLOG(String("\tagent FINAL pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", poly " + itos(ag.poly_id));
+	DLOG_PRIORITY(1, String("\tagent FINAL pos ") + str(ag.pos) + ", vel " + str(ag.vel) + ", poly " + itos(ag.poly_id));
 #endif
 
 #ifdef NP_DEV_EXCESSIVE_CHECKS
