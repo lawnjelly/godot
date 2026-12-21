@@ -17,6 +17,7 @@
 #include "navphysics_jump_finder.cpp"
 #include "navphysics_loader.cpp"
 #include "navphysics_log.cpp"
+#include "navphysics_debug.cpp"
 #include "navphysics_map.cpp"
 #include "navphysics_math.cpp"
 #include "navphysics_mesh.cpp"

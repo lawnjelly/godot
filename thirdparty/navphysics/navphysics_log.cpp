@@ -9,6 +9,7 @@
 namespace NavPhysics {
 
 np_log_callback g_log_callback = nullptr;
+u32 g_dlog_ticks_left = 0;
 
 void set_log_callback(np_log_callback p_callback) {
 	g_log_callback = p_callback;
@@ -20,6 +21,26 @@ void loga(const String &p_sz, u32 p_priority) {
 	} else {
 		std::cout << p_sz.get_cstring();
 	}
+}
+
+void dlog(const String &p_sz, u32 p_depth) {
+	if (g_dlog_ticks_left) {
+		log(p_sz, p_depth);
+	}
+}
+
+void dlog_tick() {
+	if (g_dlog_ticks_left) {
+		g_dlog_ticks_left--;
+	}
+}
+
+void dlog_start(u32 p_num_ticks) {
+	g_dlog_ticks_left = p_num_ticks;
+}
+
+bool dlog_is_active() {
+	return g_dlog_ticks_left;
 }
 
 void log(const String &p_sz, u32 p_depth, u32 p_priority) {

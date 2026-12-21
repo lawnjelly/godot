@@ -3,6 +3,7 @@
 
 #include "navphysics_mesh.h"
 #include "navphysics_map.h"
+#include "navphysics_debug.h"
 #include "navphysics_mesh_instance.h"
 
 namespace NavPhysics {
@@ -386,7 +387,6 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 
 	const PolyJumpUp &j = jump_data.poly_jump_ups[jump_id];
 	IPoint2 pt_hit;
-	i32 poly_height = 0;
 
 	// Best result.
 	i32 best_poly = UINT32_MAX;
@@ -400,6 +400,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 
 	IPoint2 best_hit;
 	i32 best_poly_height = 0;
+	i32 poly_height = 0;
 
 	// Check each jump wall.
 	for (u32 n = 0; n < j.num_jump_walls; n++) {
@@ -458,14 +459,25 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 			}
 		}
 	}
-
+	
+	static String sz;
+	
 	if (best_poly != UINT32_MAX) {
+		DLOG_START(5);
+		
+		
+		DLOG_OP(sz, =, String("agent from : ") + p_from / 100 + ", agent to : " + p_to / 100);
+		
 		//log(String("try_internal_jump_poly from ") + p_from + " to " + p_to);
 		if (best_wall_id == UINT32_MAX) {
 			r_agent.set_poly_id(best_poly);
 			r_agent.clear_wall_id();
 
 			//log(String("\tINSIDE POLY from poly_id ") + current_poly_id + " to poly_id " + best_poly + " at point " + p_from);
+			DLOG(String("jump_up straight to poly ") + best_poly);
+			DLOG(sz, 1);
+			DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
+			DLOG(String("to ") + Debug::poly(*this, best_poly), 1);
 		} else {
 			/*
 			r_agent.clear_poly_id();
@@ -495,7 +507,11 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				// Check we are actually inside the poly (edge error).
 				// If not, this will assert later.
 				//NP_DEV_ASSERT(poly_contains_point_debug(best_poly, best_hit));
-				log(String("jump_up allowed to poly ") + best_poly);
+				DLOG(String("jump_up allowed to poly ") + best_poly);
+				DLOG(sz, 1);
+				
+				DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
+				DLOG(String("to ") + Debug::poly(*this, best_poly), 1);
 			} else {
 				// We are within a ceiling area, but not yet hitting a platform poly.
 				// We are going to bodge it, turn off grounding, and allow the agent to pass.
@@ -518,19 +534,21 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				if (agent_height < best_poly_height)
 				{
 					r_agent.set_height(best_poly_height);
-					log("jump_up no man's land, boosting agent height");
+					DLOG("jump_up no man's land, boosting agent height");
 				}
 				else
 				{
-					log("jump_up no man's land");
+					DLOG("jump_up no man's land");
 				}
+				DLOG(sz, 1);
+				DLOG(String("from ") + Debug::poly(*this, current_poly_id), 1);
 			}
 		}
 		if (r_agent.is_on_floor() || r_agent.get_jump_velocity() <= 0) {
 			r_agent.force_off_floor(false);
 		}
 		r_agent.ceiling_poly_id = UINT32_MAX;
-
+		
 		return true;
 	}
 

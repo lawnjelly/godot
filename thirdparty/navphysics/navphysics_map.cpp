@@ -1051,7 +1051,9 @@ void World::tick_update(u64 p_tick, freal p_delta) {
 	if (!agent_callback) {
 		return;
 	}
-
+	
+	dlog_tick();
+	
 	// 1. Update pathfinding.
 	get_plan_store().iterate();
 

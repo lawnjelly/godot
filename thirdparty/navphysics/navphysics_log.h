@@ -20,6 +20,35 @@
 #define NP_LLLOG_ACTIVE
 #endif
 
+#if 1
+#define NP_DLOG_ACTIVE
+#endif
+
+#endif
+
+#ifdef NP_DLOG_ACTIVE
+#define DLOG(a, ...)                        \
+	if (dlog_is_active()) {                 \
+		dlog(a __VA_OPT__(, ) __VA_ARGS__); \
+	} else                                  \
+		((void)0)
+
+#define DLOG_OP(a, OP, c)   \
+	if (dlog_is_active()) { \
+		a OP c;             \
+	} else                  \
+		((void)0)
+
+#define DLOG_START(a)  \
+	if (true) {        \
+		dlog_start(a); \
+	} else             \
+		((void)0)
+
+#else
+#define DLOG(a, ...)
+#define DLOG_OP(a, OP, c)
+#define DLOG_START(a)
 #endif
 
 #ifdef NP_LOG_ACTIVE
@@ -53,6 +82,11 @@ void set_log_callback(np_log_callback p_callback);
 
 void loga(const String &p_sz, u32 p_priority = 0);
 void log(const String &p_sz, u32 p_depth = 0, u32 p_priority = 0);
+
+void dlog(const String &p_sz, u32 p_depth = 0);
+void dlog_start(u32 p_num_ticks);
+void dlog_tick();
+bool dlog_is_active();
 
 void print_line(const String &p_sz);
 String itos(i32 p_val);

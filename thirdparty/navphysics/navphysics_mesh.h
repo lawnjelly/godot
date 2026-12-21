@@ -327,23 +327,23 @@ public:
 	const CompactMesh::Params &get_mesh_params() const { return mesh_params; }
 	const PolyExtra &get_poly_extra(u32 p_idx) const { return _polys_extra[p_idx]; }
 	u32 get_baked_agent_radius() const { return extension_data.agent_radius; }
-
-protected:
+	
 	// Accessors.
-
 	// Indices.
 	u32 get_ind(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.inds[p_idx] : floor.inds[p_idx]; }
 	u32 get_num_inds(bool p_ceiling = false) const { return p_ceiling ? ceiling.inds.size() : floor.inds.size(); }
-
+	
 	u32 get_ind_next(u32 p_idx) const { return _inds_next[p_idx]; }
-
+	
 	// Verts.
 	const IPoint3 &get_vert(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.verts[p_idx] : floor.verts[p_idx]; }
 	IPoint2 get_vert2(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.verts[p_idx].xz() : floor.verts[p_idx].xz(); }
 	u32 get_num_verts(bool p_ceiling = false) const { return p_ceiling ? ceiling.get_num_verts() : floor.get_num_verts(); }
-
+	
 	FPoint2 get_fvert(u32 p_idx, bool p_ceiling = false) const { return get_fvert3(p_idx, p_ceiling).xz(); }
 	const FPoint3 &get_fvert3(u32 p_idx, bool p_ceiling = false) const { return p_ceiling ? ceiling.fverts3[p_idx] : floor.fverts3[p_idx]; }
+protected:
+
 
 	// Links.
 	u32 get_link(u32 p_idx) const { return _links[p_idx]; }
