@@ -412,6 +412,9 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 
 		const Wall &w = get_wall(wall_id);
 
+		DLOG_START(1);
+		DLOG(String("\nchecking wall ") + wall_id + " to poly " + w.poly_id + ".");
+
 		// If both points haven't crossed this wall yet, we aren't in the poly.
 		if (outside_poly_wall_from && outside_poly_wall_to) {
 			DLOG_START(1);

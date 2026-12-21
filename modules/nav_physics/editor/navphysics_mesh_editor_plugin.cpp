@@ -125,6 +125,12 @@ bool NPMeshEditor::process_gui_input(Camera *p_camera, const Ref<InputEvent> &p_
 
 	//print_line("Click after xform: " + String(Variant(start)) + " to " + String(Variant(end)));
 
+	// Account for the display offset in the navmesh.
+	// Note this is a magic number and must match the gizmo.
+	// Could be done better.
+	start.y -= 0.25f;
+	end.y -= 0.25f;
+
 	if (node->get_mesh()->toggle_wall_connection(start, end, _toggle_external_or_internal_links)) {
 		node->update_gizmo();
 		return true;

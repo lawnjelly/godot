@@ -1148,7 +1148,7 @@ void MeshInstance::_agent_slide_on_ceiling(Agent &r_agent, Mesh::MoveInfo &r_mov
 		//log("try_internal_jump_poly succeeded");
 		return;
 	}
-
+	
 	// Start from a source point well back from the actual source, so we can detect the first crossing with the ceiling poly.
 	IPoint2 backtrack = -r_agent_velocity;
 	backtrack.normalize_to_scale(FPoint2::FP_RANGE / 8);

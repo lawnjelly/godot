@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "navphysics_mesh_funcs.h"
-#include "navphysics_loader.h"
 #include "navphysics_debug.h"
+#include "navphysics_loader.h"
+#include "navphysics_math.h"
 #include "navphysics_mesh.h"
 #include "navphysics_structs.h"
 
@@ -24,38 +25,39 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 
 	Extender guard(r_mesh);
 
+	u32 poly_clicked_id = find_nearest_poly(r_mesh, p_from, p_to);
+	log(String("\nClicked poly_id : ") + poly_clicked_id);
+	if (poly_clicked_id != UINT32_MAX) {
+		log(String("\tpoly_clicked : ") + Debug::poly(r_mesh, poly_clicked_id));
+	}
+
 	u32 wall_id = find_nearest_wall(r_mesh, p_from, p_to);
-	
-	if (wall_id != UINT32_MAX)
-	{
+
+	if (wall_id != UINT32_MAX) {
 		u32 poly_id = r_mesh.get_wall(wall_id).poly_id;
-		log(String("\nWall clicked : ") + wall_id + " on poly_id " + poly_id);
-		log(String("\t") + Debug::wall(r_mesh, wall_id));
-		log(String("\t") + Debug::poly(r_mesh, poly_id));
-		
+		log(String("\t\tWall clicked : ") + wall_id + " on poly_id " + poly_id);
+		log(String("\t\t\t") + Debug::wall(r_mesh, wall_id));
+		log(String("\t\t\twall_poly : ") + Debug::poly(r_mesh, poly_id));
+
+	} else {
+		log(String("\t\tWall clicked : ") + wall_id);
 	}
-	else
-	{
-		log(String("Wall clicked : ") + wall_id);
-	}
-	
 
 	if (wall_id == UINT32_MAX) {
 		return;
 	}
-	
+
 	// TURNED OFF TEMPORARILY AS WE ARE NOW HANDLING INTERNAL LINKS AUTOMATICALLY.
 	// NEED TO RETEST EXTERNAL LINK EDITING.
 	return;
-	
-	
+
 	// Is it a side wall?
 	if (!r_mesh.is_link_hard(wall_id)) {
 		log(String("Not a side wall, link id ") + r_mesh.get_link(wall_id));
 		return;
 	}
-	
-	Vector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_EXTERNAL].wall_ids : &r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_JUMP_UP].wall_ids;
+
+	Vector<u32> *wall_ids = p_external_or_internal ? &r_mesh.data.connections[(u32)WallConnectionType::WALL_CONN_EXTERNAL].wall_ids : &r_mesh.data.connections[(u32)WallConnectionType::WALL_CONN_JUMP_UP].wall_ids;
 
 	i64 found = wall_ids->find(wall_id);
 
@@ -76,7 +78,7 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 	// If external and internal, lip.
 	// If internal only, don't lip.
 	// If not on either, don't lip.
-	bool on_external = r_mesh.data.connections[(u32) WallConnectionType::WALL_CONN_EXTERNAL].wall_ids.contains(wall_id);
+	bool on_external = r_mesh.data.connections[(u32)WallConnectionType::WALL_CONN_EXTERNAL].wall_ids.contains(wall_id);
 	bool on_lipped = r_mesh.data.lipped_wall_ids.contains(wall_id);
 	bool should_lip = on_external;
 
@@ -89,6 +91,35 @@ void MeshFuncs::editor_toggle_wall_connection(Mesh &r_mesh, const FPoint3 &p_fro
 			r_mesh.data.lipped_wall_ids.erase(wall_id);
 		}
 	}
+}
+
+u32 MeshFuncs::find_nearest_poly(const Mesh &p_mesh, const FPoint3 &p_from, const FPoint3 &p_to) {
+	u32 nearest_poly = UINT32_MAX;
+	freal closest = FLT_MAX;
+
+	FPoint3 dir = (p_to - p_from).normalized();
+
+	//log(String("find_nearest_poly .. camera at  ") + p_from + ", direction " + dir);
+
+	for (u32 n = 0; n < p_mesh.get_num_polys(); n++) {
+		const Poly &poly = p_mesh.get_poly(n);
+
+		FPoint3 a = p_mesh.get_fvert3(p_mesh.get_ind(poly.first_ind));
+		for (u32 i = 2; i < poly.num_inds; i++) {
+			FPoint3 b = p_mesh.get_fvert3(p_mesh.get_ind(poly.first_ind + i - 1));
+			FPoint3 c = p_mesh.get_fvert3(p_mesh.get_ind(poly.first_ind + i));
+
+			freal dist = 0;
+			if (ray_triangle_intersect(p_from, dir, a, b, c, dist)) {
+				if (dist < closest) {
+					closest = dist;
+					nearest_poly = n;
+				}
+			}
+		}
+	}
+
+	return nearest_poly;
 }
 
 u32 MeshFuncs::find_nearest_wall(const Mesh &p_mesh, const FPoint3 &p_from, const FPoint3 &p_to) {
@@ -268,6 +299,57 @@ FPoint3 MeshFuncs::get_closest_point_to_segment(const FPoint3 &p_point, const FP
 	} else {
 		return p_segment[0] + n * d; // Inside.
 	}
+}
+
+// Möller–Trumbore intersection algorithm.
+bool MeshFuncs::ray_triangle_intersect(
+		const FPoint3 &p_ray_origin,
+		const FPoint3 &p_ray_dir,
+		const FPoint3 &p_v0,
+		const FPoint3 &p_v1,
+		const FPoint3 &p_v2,
+		freal &r_distance) const {
+	// 1. Find vectors for two edges sharing v0.
+	FPoint3 edge1 = p_v1 - p_v0;
+	FPoint3 edge2 = p_v2 - p_v0;
+
+	// 2. Begin calculating determinant - also used to calculate U parameter.
+	FPoint3 h = p_ray_dir.cross(edge2);
+	freal a = edge1.dot(h);
+
+	// If 'a' is close to 0, the ray lies in the plane of the triangle (parallel).
+	if (a > -Math::NP_CMP_EPSILON && a < Math::NP_CMP_EPSILON) {
+		return false;
+	}
+
+	freal f = 1.0 / a;
+	FPoint3 s = p_ray_origin - p_v0;
+	freal u = f * s.dot(h);
+
+	// Check if the intersection lies outside the triangle.
+	if (u < 0 || u > 1) {
+		return false;
+	}
+
+	FPoint3 q = s.cross(edge1);
+	freal v = f * p_ray_dir.dot(q);
+
+	// Check if the intersection lies outside the triangle.
+	if (v < 0 || u + v > 1) {
+		return false;
+	}
+
+	// 3. Compute 't' (distance along the ray to the intersection point).
+	freal t = f * edge2.dot(q);
+
+	// Ensure the intersection is in front of the ray origin.
+	if (t > Math::NP_CMP_EPSILON) {
+		r_distance = t;
+		return true;
+	}
+
+	// Line intersection exists, but it is behind the ray origin.
+	return false;
 }
 
 } //namespace NavPhysics

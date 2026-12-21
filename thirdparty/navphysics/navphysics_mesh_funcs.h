@@ -13,6 +13,14 @@ struct IPoint2;
 class MeshFuncs {
 	u32 find_nearest_wall(const Mesh &p_mesh, const FPoint3 &p_from, const FPoint3 &p_to);
 	void get_closest_points_between_segments(const FPoint3 &p_p0, const FPoint3 &p_p1, const FPoint3 &p_q0, const FPoint3 &p_q1, FPoint3 &r_ps, FPoint3 &r_qt);
+	bool ray_triangle_intersect(
+			const FPoint3 &p_ray_origin,
+			const FPoint3 &p_ray_dir,
+			const FPoint3 &p_v0,
+			const FPoint3 &p_v1,
+			const FPoint3 &p_v2,
+			freal &r_distance) const;
+	u32 find_nearest_poly(const Mesh &p_mesh, const FPoint3 &p_from, const FPoint3 &p_to);
 
 public:
 	freal get_closest_distance_between_segments(const FPoint3 &p_p0, const FPoint3 &p_p1, const FPoint3 &p_q0, const FPoint3 &p_q1);
