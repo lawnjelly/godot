@@ -329,6 +329,12 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 
 		// New method. Go through the walls, find all that have	drop polys, add all the drop polys
 		// to the jump up list providing they are within range.
+
+		// We have to use intermediate lists because the final jump_up_wall_ids must be linear,
+		// and we are writing to them randomly here.
+		Vector<Vector<u32>> per_poly_jump_up_walls;
+		per_poly_jump_up_walls.resize(r_mesh.get_num_polys());
+
 		for (u32 e = 0; e < r_mesh.get_num_walls(); e++) {
 			u32 jump_info_id = r_mesh.get_wall(e).jump_info_id;
 			if (jump_info_id == UINT32_MAX) {
@@ -339,31 +345,29 @@ void JumpFinder::find_wall_jumps(Mesh &r_mesh, u32 p_wall_id) {
 			for (u32 d = 0; d < jump_info.num_drop_polys; d++) {
 				u32 drop_poly_id = r_mesh.drop_data.polys[jump_info.first_drop_poly + d];
 
-				// See if drop poly passes checks.
-
-				// Add the edge to the drop poly jump ups.
-				PolyExtra &ex = r_mesh.get_poly_extra(drop_poly_id);
-
-				// First.
-				if (ex.jump_up_id == UINT32_MAX) {
-					// Create a new "JumpUp"
-					ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
-					Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
-
-					// Fill it with the wall ID.
-					j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
-					j.num_jump_walls = 1;
-					r_mesh.jump_data.poly_jump_up_wall_ids.push_back(e);
-				} else {
-					// There is an existing JumpUp.
-					// Let's add to it.
-					Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups[ex.jump_up_id];
-					j.num_jump_walls += 1;
-					r_mesh.jump_data.poly_jump_up_wall_ids.push_back(e);
-				}
-
+				// See if drop poly passes checks. NYI.
+				per_poly_jump_up_walls[drop_poly_id].push_back(e);
 			} // for d
 		} // for e
+
+		// Finalize.
+		for (u32 n = 0; n < r_mesh.get_num_polys(); n++) {
+			PolyExtra &ex = r_mesh.get_poly_extra(n);
+
+			u32 num_walls = per_poly_jump_up_walls[n].size();
+			if (num_walls) {
+				// Create a new "JumpUp"
+				ex.jump_up_id = r_mesh.jump_data.poly_jump_ups.size();
+				Mesh::PolyJumpUp &j = r_mesh.jump_data.poly_jump_ups.request();
+
+				j.first_jump_wall = r_mesh.jump_data.poly_jump_up_wall_ids.size();
+				j.num_jump_walls = num_walls;
+			}
+
+			for (u32 w = 0; w < num_walls; w++) {
+				r_mesh.jump_data.poly_jump_up_wall_ids.push_back(per_poly_jump_up_walls[n][w]);
+			}
+		}
 	}
 
 	void JumpFinder::find_jumps(Mesh & r_mesh) {
