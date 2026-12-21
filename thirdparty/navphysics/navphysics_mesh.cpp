@@ -407,11 +407,11 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 		u32 wall_id = jump_data.poly_jump_up_wall_ids[j.first_jump_wall + n];
 
 		// Cheap cross product tests.
-		bool in_front_from = wall_in_front_cross(wall_id, p_from);
-		bool in_front_to = wall_in_front_cross(wall_id, p_to);
+		bool outside_poly_wall_from = wall_in_front_cross(wall_id, p_from);
+		bool outside_poly_wall_to = wall_in_front_cross(wall_id, p_to);
 
-		// Both points are outside the wall (poly).
-		if (in_front_from && in_front_to) {
+		// If both points haven't crossed this wall yet, we aren't in the poly.
+		if (outside_poly_wall_from && outside_poly_wall_to) {
 			continue;
 		}
 
@@ -421,11 +421,10 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 
 		bool on_poly = false;
 
-		if (poly_contains_point(w.poly_id, p_from)) {
+		if (!outside_poly_wall_from && poly_contains_point(w.poly_id, p_from)) {
 			poly_height = find_height_on_poly_plane(w.poly_id, p_to);
 			on_poly = true;
-		} else if (wall_find_intersect(wall_id, p_from, p_to, pt_hit)) {
-			//		if (wall_segments_find_intersect(wall_id, p_from, p_to, pt_hit)) {
+		} else if (outside_poly_wall_from && !outside_poly_wall_to && wall_find_intersect(wall_id, p_from, p_to, pt_hit)) {
 			poly_height = find_height_on_poly_plane(w.poly_id, pt_hit);
 		} else {
 			continue;
@@ -502,7 +501,7 @@ bool Mesh::try_internal_jump_up_from_poly(Agent &r_agent, const IPoint2 &p_from,
 				freal vel_length_lost = Math::sqrt_real(best_dist);
 				freal vel_length_left = MAX(vel_length_before - vel_length_lost, 0);
 
-				//r_agent_velocity.normalize_to_scale(vel_length_left);
+				r_agent_velocity.normalize_to_scale(vel_length_left);
 
 				// Check we are actually inside the poly (edge error).
 				// If not, this will assert later.
