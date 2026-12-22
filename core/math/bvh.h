@@ -115,7 +115,7 @@ public:
 
 		BVHHandle h = tree.item_add(p_userdata, p_active, p_aabb, p_subindex, p_tree_id, p_tree_collision_mask);
 
-		if (USE_PAIRS) {
+		if constexpr (USE_PAIRS) {
 			// for safety initialize the expanded AABB
 			BOUNDS &expanded_aabb = tree._pairs[h.id()].expanded_aabb;
 			expanded_aabb = p_aabb;
@@ -201,7 +201,7 @@ public:
 	void move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 		BVH_LOCKED_FUNCTION
 		if (tree.item_move(p_handle, p_aabb)) {
-			if (USE_PAIRS) {
+			if constexpr (USE_PAIRS) {
 				_add_changed_item(p_handle, p_aabb);
 			}
 		}
@@ -215,7 +215,7 @@ public:
 		BVH_LOCKED_FUNCTION
 		// call unpair and remove all references to the item
 		// before deleting from the tree
-		if (USE_PAIRS) {
+		if constexpr (USE_PAIRS) {
 			_remove_changed_item(p_handle);
 		}
 
@@ -229,7 +229,7 @@ public:
 	// (deferred collision checks are a workaround for visual server for historical reasons)
 	void force_collision_check(BVHHandle p_handle) {
 		BVH_LOCKED_FUNCTION
-		if (USE_PAIRS) {
+		if constexpr (USE_PAIRS) {
 			// the aabb should already be up to date in the BVH
 			BOUNDS aabb;
 			item_get_AABB(p_handle, aabb);
@@ -251,7 +251,7 @@ public:
 		// a redundant copy of the aabb.
 		// returns success
 		if (tree.item_activate(p_handle, p_aabb)) {
-			if (USE_PAIRS) {
+			if constexpr (USE_PAIRS) {
 				// in the special case of the render tree, when setting visibility we are using the combination of
 				// activate then set_pairable. This would case 2 sets of collision checks. For efficiency here we allow
 				// deferring to have a single collision check at the set_pairable call.
@@ -275,7 +275,7 @@ public:
 		if (tree.item_deactivate(p_handle)) {
 			// call unpair and remove all references to the item
 			// before deleting from the tree
-			if (USE_PAIRS) {
+			if constexpr (USE_PAIRS) {
 				_remove_changed_item(p_handle);
 
 				// force check for collisions, much like an erase was called
@@ -314,7 +314,7 @@ public:
 		// Returns true if the pairing state has changed.
 		bool state_changed = tree.item_set_tree(p_handle, p_tree_id, p_tree_collision_mask);
 
-		if (USE_PAIRS) {
+		if constexpr (USE_PAIRS) {
 			// not sure if absolutely necessary to flush collisions here. It will cost performance to, instead
 			// of waiting for update, so only uncomment this if there are bugs.
 			//_check_for_collisions();
@@ -440,7 +440,8 @@ private:
 		params.subindex_array = nullptr;
 
 		for (unsigned int n = 0; n < changed_items.size(); n++) {
-			const BVHHandle &h = changed_items[n];
+			// Copy by value in case callbacks mutate changed_items.
+			BVHHandle h = changed_items[n];
 
 			// use the expanded aabb for pairing
 			const BOUNDS &expanded_aabb = tree._pairs[h.id()].expanded_aabb;
@@ -499,16 +500,16 @@ private:
 		typename BVHTREE_CLASS::ItemExtra &exa = tree._extra[p_from.id()];
 		typename BVHTREE_CLASS::ItemExtra &exb = tree._extra[p_to.id()];
 
-		// if the userdata is the same, no collisions should occur
-		if ((exa.userdata == exb.userdata) && exa.userdata) {
-			return;
-		}
-
 		typename BVHTREE_CLASS::ItemPairs &pairs_from = tree._pairs[p_from.id()];
 		typename BVHTREE_CLASS::ItemPairs &pairs_to = tree._pairs[p_to.id()];
 
 		void *ud_from = pairs_from.remove_pair_to(p_to);
 		pairs_to.remove_pair_to(p_from);
+
+		// if the userdata is the same, no collisions should occur
+		if ((exa.userdata == exb.userdata) && exa.userdata) {
+			return;
+		}
 
 #ifdef BVH_VERBOSE_PAIRING
 		print_line("_unpair " + itos(p_from.id()) + " from " + itos(p_to.id()));
@@ -516,7 +517,7 @@ private:
 
 		// callback
 		if (unpair_callback) {
-			unpair_callback(pair_callback_userdata, p_from, exa.userdata, exa.subindex, p_to, exb.userdata, exb.subindex, ud_from);
+			unpair_callback(unpair_callback_userdata, p_from, exa.userdata, exa.subindex, p_to, exb.userdata, exb.subindex, ud_from);
 		}
 	}
 
@@ -813,8 +814,10 @@ public:
 		_tick = 1; // start from 1 so items with 0 indicate never updated
 		pair_callback = nullptr;
 		unpair_callback = nullptr;
+		check_pair_callback = nullptr;
 		pair_callback_userdata = nullptr;
 		unpair_callback_userdata = nullptr;
+		check_pair_callback_userdata = nullptr;
 		_thread_safe = BVH_THREAD_SAFE;
 	}
 };

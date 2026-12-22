@@ -76,7 +76,9 @@ int cull_convex(CullParams &r_params, bool p_translate_hits = true) {
 			continue;
 		}
 
-		_cull_convex_iterative(_root_node_id[n], r_params);
+		if (!_cull_convex_iterative(_root_node_id[n], r_params)) {
+			break;
+		}
 	}
 
 	if (p_translate_hits) {
@@ -106,7 +108,9 @@ int cull_segment(CullParams &r_params, bool p_translate_hits = true) {
 			continue;
 		}
 
-		_cull_segment_iterative(_root_node_id[n], r_params);
+		if (!_cull_segment_iterative(_root_node_id[n], r_params)) {
+			break;
+		}
 	}
 
 	if (p_translate_hits) {
@@ -136,7 +140,9 @@ int cull_point(CullParams &r_params, bool p_translate_hits = true) {
 			continue;
 		}
 
-		_cull_point_iterative(_root_node_id[n], r_params);
+		if (!_cull_point_iterative(_root_node_id[n], r_params)) {
+			break;
+		}
 	}
 
 	if (p_translate_hits) {
@@ -167,7 +173,9 @@ int cull_aabb(CullParams &r_params, bool p_translate_hits = true) {
 			continue;
 		}
 
-		_cull_aabb_iterative(_root_node_id[n], r_params);
+		if (!_cull_aabb_iterative(_root_node_id[n], r_params)) {
+			break;
+		}
 	}
 
 	if (p_translate_hits) {
@@ -182,7 +190,7 @@ bool _cull_hits_full(const CullParams &p) {
 	// it isn't a problem if we write too much _cull_hits because they only the
 	// result_max amount will be translated and outputted. But we might as
 	// well stop our cull checks after the maximum has been reached.
-	return (int)_cull_hits.size() >= p.result_max;
+	return (p.result_count_overall + (int)_cull_hits.size()) >= p.result_max;
 }
 
 void _cull_hit(uint32_t p_ref_id, CullParams &p) {
