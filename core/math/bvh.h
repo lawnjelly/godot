@@ -230,6 +230,11 @@ public:
 	void force_collision_check(BVHHandle p_handle) {
 		BVH_LOCKED_FUNCTION
 		if (USE_PAIRS) {
+			// We cannot collision check inactive objects.
+			if (!tree.item_get_active(p_handle)) {
+				return;
+			}
+
 			// the aabb should already be up to date in the BVH
 			BOUNDS aabb;
 			item_get_AABB(p_handle, aabb);
@@ -344,7 +349,6 @@ public:
 		BVH_LOCKED_FUNCTION
 		typename BVHTREE_CLASS::CullParams params;
 
-		params.result_count_overall = 0;
 		params.result_max = p_result_max;
 		params.result_array = p_result_array;
 		params.subindex_array = p_subindex_array;
@@ -361,7 +365,6 @@ public:
 		BVH_LOCKED_FUNCTION
 		typename BVHTREE_CLASS::CullParams params;
 
-		params.result_count_overall = 0;
 		params.result_max = p_result_max;
 		params.result_array = p_result_array;
 		params.subindex_array = p_subindex_array;
@@ -380,7 +383,6 @@ public:
 		BVH_LOCKED_FUNCTION
 		typename BVHTREE_CLASS::CullParams params;
 
-		params.result_count_overall = 0;
 		params.result_max = p_result_max;
 		params.result_array = p_result_array;
 		params.subindex_array = p_subindex_array;
@@ -405,10 +407,8 @@ public:
 		}
 
 		typename BVHTREE_CLASS::CullParams params;
-		params.result_count_overall = 0;
 		params.result_max = p_result_max;
 		params.result_array = p_result_array;
-		params.subindex_array = nullptr;
 		params.tester = p_tester;
 		params.tree_collision_mask = p_tree_collision_mask;
 
@@ -434,13 +434,11 @@ private:
 
 		typename BVHTREE_CLASS::CullParams params;
 
-		params.result_count_overall = 0;
 		params.result_max = INT_MAX;
-		params.result_array = nullptr;
-		params.subindex_array = nullptr;
 
 		for (unsigned int n = 0; n < changed_items.size(); n++) {
-			const BVHHandle &h = changed_items[n];
+			// Copy by value in case callbacks mutate changed_items.
+			BVHHandle h = changed_items[n];
 
 			// use the expanded aabb for pairing
 			const BOUNDS &expanded_aabb = tree._pairs[h.id()].expanded_aabb;
@@ -457,7 +455,6 @@ private:
 
 			params.abb = abb;
 
-			params.result_count_overall = 0; // might not be needed
 			tree.cull_aabb(params, false);
 
 			for (unsigned int i = 0; i < tree._cull_hits.size(); i++) {
@@ -499,16 +496,16 @@ private:
 		typename BVHTREE_CLASS::ItemExtra &exa = tree._extra[p_from.id()];
 		typename BVHTREE_CLASS::ItemExtra &exb = tree._extra[p_to.id()];
 
-		// if the userdata is the same, no collisions should occur
-		if ((exa.userdata == exb.userdata) && exa.userdata) {
-			return;
-		}
-
 		typename BVHTREE_CLASS::ItemPairs &pairs_from = tree._pairs[p_from.id()];
 		typename BVHTREE_CLASS::ItemPairs &pairs_to = tree._pairs[p_to.id()];
 
 		void *ud_from = pairs_from.remove_pair_to(p_to);
 		pairs_to.remove_pair_to(p_from);
+
+		// if the userdata is the same, no collisions should occur
+		if ((exa.userdata == exb.userdata) && exa.userdata) {
+			return;
+		}
 
 #ifdef BVH_VERBOSE_PAIRING
 		print_line("_unpair " + itos(p_from.id()) + " from " + itos(p_to.id()));
@@ -516,7 +513,7 @@ private:
 
 		// callback
 		if (unpair_callback) {
-			unpair_callback(pair_callback_userdata, p_from, exa.userdata, exa.subindex, p_to, exb.userdata, exb.subindex, ud_from);
+			unpair_callback(unpair_callback_userdata, p_from, exa.userdata, exa.subindex, p_to, exb.userdata, exb.subindex, ud_from);
 		}
 	}
 
