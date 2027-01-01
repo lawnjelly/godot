@@ -114,8 +114,6 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 	if (USE_PAIRS) {
 		// scale the pairing expansion by the number of pairs.
 		abb.expand(_pairs[ref_id].scale_expansion_margin(_pairing_expansion));
-	} else {
-		abb.expand(_pairing_expansion);
 	}
 #endif
 
@@ -134,12 +132,16 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 
 		// no change?
 #ifdef BVH_EXPAND_LEAF_AABBS
-		BOUNDS leaf_aabb;
-		leaf_abb.to(leaf_aabb);
+		if (USE_PAIRS) {
+			BOUNDS leaf_aabb;
+			leaf_abb.to(leaf_aabb);
 
-		// This test should pass in a lot of cases, and by returning false we can avoid
-		// collision pairing checks later, which greatly reduces processing.
-		if (expanded_aabb_encloses_not_shrink(leaf_aabb, p_aabb)) {
+			// This test should pass in a lot of cases, and by returning false we can avoid
+			// collision pairing checks later, which greatly reduces processing.
+			if (expanded_aabb_encloses_not_shrink(leaf_aabb, p_aabb)) {
+				return false;
+			}
+		} else if (leaf_abb == abb) {
 			return false;
 		}
 #else
